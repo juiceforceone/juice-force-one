@@ -1,0 +1,32 @@
+name: Update deals
+
+on:
+  schedule:
+    - cron: "0 11 * * *"   # every day, 6:00 Toronto (7:00 in summer)
+  workflow_dispatch:        # "Run workflow" button for an instant refresh
+
+permissions:
+  contents: write
+
+concurrency: update-deals
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check flyxo.com and rebuild the page
+        env:
+          TZ: America/Toronto
+        run: >
+          python3 flyxo_deals.py --site docs --assets assets
+          --site-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+
+      - name: Publish
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs
+          git commit -m "Deals update $(TZ=America/Toronto date '+%a %d %b %Y')" || echo "No changes"
+          git push
