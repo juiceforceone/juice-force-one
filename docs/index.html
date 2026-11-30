@@ -1,0 +1,130 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Juice Force One</title>
+<meta name="description" content="62 Toronto &amp; European private jet empty legs, updated every morning."><meta property="og:title" content="Juice Force One"><meta property="og:description" content="62 Toronto &amp; European private jet empty legs, updated every morning."><meta property="og:type" content="website"><meta property="og:image" content="https://juiceforceone.github.io/juice-force-one/hero.jpg"><meta name="twitter:card" content="summary_large_image"><link rel="icon" type="image/png" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><meta name="theme-color" content="#05070d">
+<style>
+:root{color-scheme:dark;--ink:#f4f1ea;--muted:rgba(244,241,234,.6);--faint:rgba(244,241,234,.38);
+--glass:rgba(12,16,28,.58);--glass-edge:rgba(255,255,255,.09);--line:rgba(255,255,255,.07);
+--gold:#e8c26a;--gold-deep:#b8892c;--gold-bg:rgba(232,194,106,.13);--aqua:#5fe0d0;--aqua-bg:rgba(95,224,208,.10);--new:#ff9f6b}
+*{box-sizing:border-box}
+html{background:#05070d}
+body{margin:0;color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;
+min-height:100vh;background:#05070d}
+body:before{content:"";position:fixed;inset:0;z-index:-1;background:
+linear-gradient(180deg,rgba(4,7,16,.55) 0%,rgba(4,7,16,.82) 45%,rgba(3,5,11,.95) 100%),
+url("bg.jpg") center 42%/cover no-repeat, #05070d}
+main{max-width:920px;margin:0 auto;padding:56px 20px 72px}
+.hero{position:relative;border-radius:22px;overflow:hidden;aspect-ratio:1125/700;display:flex;align-items:flex-start;
+border:1px solid var(--glass-edge);box-shadow:0 30px 80px rgba(0,0,0,.55);background:#0b1020 url("hero.jpg") center bottom/cover no-repeat}
+.hero:after{content:"";position:absolute;inset:0;background:
+linear-gradient(180deg,rgba(5,10,30,.55) 0%,rgba(5,10,30,.15) 38%,rgba(5,8,18,0) 55%,rgba(5,8,18,0) 85%,rgba(5,8,18,.55) 100%)}
+.hero-inner{position:relative;z-index:1;padding:30px 32px;width:100%}
+.eyebrow{font-size:11px;letter-spacing:.32em;text-transform:uppercase;color:var(--gold);font-weight:600}
+h1{font-family:Didot,"Bodoni 72","Playfair Display",Georgia,serif;font-weight:700;font-size:54px;line-height:1;
+letter-spacing:.06em;margin:8px 0 6px;text-transform:uppercase;
+background:linear-gradient(180deg,#fff 20%,#e9dcc0 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+text-shadow:0 2px 30px rgba(0,0,0,.35)}
+.meta{color:rgba(244,241,234,.78);font-size:13px;margin:0;text-shadow:0 1px 8px rgba(0,0,0,.5)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0 26px}
+.stat{background:var(--glass);border:1px solid var(--glass-edge);border-radius:16px;padding:14px 16px;
+-webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%)}
+.stat b{display:block;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.stat span{font-size:12px;color:var(--muted)}
+.stat.accent b{color:var(--aqua)}
+.panel{background:var(--glass);border:1px solid var(--glass-edge);border-radius:20px;padding:20px 22px 8px;margin-bottom:22px;
+-webkit-backdrop-filter:blur(22px) saturate(140%);backdrop-filter:blur(22px) saturate(140%);box-shadow:0 18px 50px rgba(0,0,0,.35)}
+.panel header{display:flex;align-items:center;gap:10px}
+h2{font-size:18px;margin:0;font-weight:650;letter-spacing:.01em}
+.count{font-size:12px;font-weight:700;color:#0b0f1a;background:var(--ink);border-radius:999px;padding:1px 9px;opacity:.85}
+.panel.accent{border-color:rgba(95,224,208,.45);background:linear-gradient(135deg,rgba(95,224,208,.14),rgba(12,16,28,.6) 55%);
+box-shadow:0 0 0 1px rgba(95,224,208,.15),0 18px 60px rgba(30,180,170,.18)}
+.panel.accent .count{background:var(--aqua)}
+.note{color:var(--faint);margin:4px 0 10px;font-size:13px}
+.deal{display:flex;gap:16px;align-items:center;padding:12px 10px;margin:0 -10px;border-top:1px solid var(--line);
+color:inherit;text-decoration:none;border-radius:10px;transition:background .15s}
+.deal:hover{background:rgba(255,255,255,.06)}
+.deal.hl{background:linear-gradient(90deg,var(--gold-bg),rgba(232,194,106,.03));box-shadow:inset 3px 0 0 var(--gold);border-top-color:transparent}
+.deal.hl:hover{background:linear-gradient(90deg,rgba(232,194,106,.2),rgba(232,194,106,.05))}
+.hl-city{color:var(--gold);font-weight:650}
+.date{width:96px;flex:none;color:var(--muted);font-variant-numeric:tabular-nums;font-size:14px}
+.route{flex:1;min-width:0}.arrow{color:var(--faint);margin:0 4px}
+.price{font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.new{font-size:10px;font-weight:800;color:#1a0d05;background:var(--new);border-radius:6px;padding:2px 6px;letter-spacing:.08em}
+.empty{color:var(--faint);padding:6px 0 14px;margin:0;font-style:italic}
+.legend{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
+.swatch{width:10px;height:10px;border-radius:3px;background:var(--gold)}
+footer{color:var(--faint);font-size:12px;text-align:center;margin-top:30px}
+footer a{color:var(--muted)}
+@media (max-width:640px){main{padding:20px 14px 56px}h1{font-size:clamp(26px,8.4vw,38px);letter-spacing:.03em;line-height:1.05}.hero-inner{padding:20px}.eyebrow{font-size:10px}.meta{font-size:12px}.stats{grid-template-columns:repeat(2,1fr);gap:10px}.stat{padding:12px}.stat b{font-size:24px}.panel{padding:16px 16px 6px}.hero{aspect-ratio:auto;min-height:340px}.deal{gap:10px}.date{width:78px;font-size:13px}}
+</style></head><body><main>
+<div class="hero"><div class="hero-inner">
+<div class="eyebrow">Private jet empty legs</div>
+<h1>Juice Force One</h1>
+<p class="meta">Checked Mon 30 Nov 2026, 10:37 · 160 deals on flyxo.com · <span class="legend"><span class="swatch"></span>Toronto &amp; Amsterdam</span></p>
+</div></div>
+<div class="stats"><div class="stat accent"><b>0</b><span>Toronto → Caribbean</span></div><div class="stat"><b>2</b><span>Departing Toronto</span></div><div class="stat"><b>2</b><span>Arriving in Toronto</span></div><div class="stat"><b>58</b><span>Departing Europe</span></div></div>
+<section class="panel accent"><header><h2>Toronto → Caribbean</h2><span class="count">0</span></header><p class="note">Updated every morning.</p><div class="list"><p class="empty">Nothing right now.</p></div></section>
+<section class="panel"><header><h2>Departing Toronto</h2><span class="count">2</span></header><p class="note">All empty legs leaving Toronto.</p><div class="list"><a class="deal hl" href="https://flyxo.com/deals/1439146/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route"><b class="hl-city">Toronto</b> <span class="arrow">→</span> New York</span><span class="price">$6,250</span></a>
+<a class="deal hl" href="https://flyxo.com/deals/1442417/" target="_blank"><span class="date">Fri 04 Dec</span><span class="route"><b class="hl-city">Toronto</b> <span class="arrow">→</span> New York</span><span class="price">$5,420</span></a></div></section>
+<section class="panel"><header><h2>Arriving in Toronto</h2><span class="count">2</span></header><p class="note">All empty legs flying into Toronto, from anywhere.</p><div class="list"><a class="deal hl" href="https://flyxo.com/deals/1442290/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">New York <span class="arrow">→</span> <b class="hl-city">Toronto</b></span><span class="price">$4,330</span></a>
+<a class="deal hl" href="https://flyxo.com/deals/1441720/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Chicago <span class="arrow">→</span> <b class="hl-city">Toronto</b></span><span class="price">$5,000</span></a></div></section>
+<section class="panel"><header><h2>Departing Europe</h2><span class="count">58</span></header><p class="note">Empty legs leaving a European city.</p><div class="list"><a class="deal" href="https://flyxo.com/deals/1441640/" target="_blank"><span class="date">Mon 30 Nov</span><span class="route">Vienna <span class="arrow">→</span> GRAZ</span><span class="price">$7,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442018/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">Bucharest <span class="arrow">→</span> CHISINAU (KISHINEV)</span><span class="price">$4,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442409/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">Thessaloniki <span class="arrow">→</span> Athens</span><span class="price">$4,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442438/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">PADERBORN <span class="arrow">→</span> Hamburg</span><span class="price">$4,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442328/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">Milan <span class="arrow">→</span> Nice</span><span class="price">$4,330</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442457/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">Marseille <span class="arrow">→</span> Milan</span><span class="price">$4,670</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442404/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">Munich <span class="arrow">→</span> DEBRECEN</span><span class="price">$4,750</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442412/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">Nice <span class="arrow">→</span> Sion</span><span class="price">$5,830</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442346/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">Faro <span class="arrow">→</span> Barcelona</span><span class="price">$7,330</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442273/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">Geneva <span class="arrow">→</span> NORWICH</span><span class="price">$7,500</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442055/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">ROVANIEMI <span class="arrow">→</span> Riga</span><span class="price">$7,920</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442242/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">CLUJ NAPOCA <span class="arrow">→</span> VILNIUS</span><span class="price">$8,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442181/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">Athens <span class="arrow">→</span> PECS</span><span class="price">$9,170</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442297/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">VILNIUS <span class="arrow">→</span> Venice</span><span class="price">$10,420</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442262/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">Paris <span class="arrow">→</span> Marrakesh</span><span class="price">$17,500</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442108/" target="_blank"><span class="date">Tue 01 Dec</span><span class="route">Nice <span class="arrow">→</span> Hurghada</span><span class="price">$20,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442376/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">Ibiza <span class="arrow">→</span> MURCIA</span><span class="price">$3,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442453/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">MURCIA <span class="arrow">→</span> Malaga</span><span class="price">$4,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442313/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">Frankfurt <span class="arrow">→</span> Prague</span><span class="price">$5,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442353/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">Riga <span class="arrow">→</span> Helsinki</span><span class="price">$5,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442067/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">Riga <span class="arrow">→</span> Stockholm</span><span class="price">$5,420</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442315/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">Geneva <span class="arrow">→</span> Paris</span><span class="price">$5,420</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442203/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">MEMMINGEN <span class="arrow">→</span> Copenhagen</span><span class="price">$5,500</span></a>
+<a class="deal hl" href="https://flyxo.com/deals/1442199/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route"><b class="hl-city">Amsterdam</b> <span class="arrow">→</span> Zurich</span><span class="price">$5,830</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442422/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">Vienna <span class="arrow">→</span> PLOVDIV</span><span class="price">$6,670</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442331/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">Porto <span class="arrow">→</span> Palma de Mallorca</span><span class="price">$7,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442325/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">London <span class="arrow">→</span> Zurich</span><span class="price">$7,500</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442293/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">OOSTENDE <span class="arrow">→</span> Milan</span><span class="price">$7,920</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442028/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">Zurich <span class="arrow">→</span> NANTES</span><span class="price">$10,500</span></a>
+<a class="deal" href="https://flyxo.com/deals/1441489/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">Vienna <span class="arrow">→</span> London</span><span class="price">$11,670</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442418/" target="_blank"><span class="date">Wed 02 Dec</span><span class="route">Geneva <span class="arrow">→</span> VAXJO</span><span class="price">$21,670</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442436/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Barcelona <span class="arrow">→</span> Nice</span><span class="price">$3,500</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442441/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Cyprus <span class="arrow">→</span> Tel Aviv</span><span class="price">$4,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442359/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">NANTES <span class="arrow">→</span> Paris</span><span class="price">$5,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442326/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Frankfurt <span class="arrow">→</span> Berlin</span><span class="price">$5,330</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442319/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Prague <span class="arrow">→</span> Zurich</span><span class="price">$5,420</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442329/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Madrid <span class="arrow">→</span> Malaga</span><span class="price">$5,420</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442248/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Barcelona <span class="arrow">→</span> Nice</span><span class="price">$5,830</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442261/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Istanbul <span class="arrow">→</span> Rhodes</span><span class="price">$6,250</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442324/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Athens <span class="arrow">→</span> Istanbul</span><span class="price">$6,670</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442355/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Munich <span class="arrow">→</span> Nice</span><span class="price">$6,670</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442370/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Madrid <span class="arrow">→</span> Naples</span><span class="price">$6,750</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442395/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">London <span class="arrow">→</span> Nice</span><span class="price">$13,420</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442366/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Turin <span class="arrow">→</span> Istanbul</span><span class="price">$13,750</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442291/" target="_blank"><span class="date">Thu 03 Dec</span><span class="route">Brussels <span class="arrow">→</span> Cyprus</span><span class="price">$20,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442448/" target="_blank"><span class="date">Fri 04 Dec</span><span class="route">Cyprus <span class="arrow">→</span> Tel Aviv</span><span class="price">$4,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442389/" target="_blank"><span class="date">Fri 04 Dec</span><span class="route">Seville <span class="arrow">→</span> Lisbon</span><span class="price">$4,330</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442312/" target="_blank"><span class="date">Fri 04 Dec</span><span class="route">ROVANIEMI <span class="arrow">→</span> London</span><span class="price">$19,170</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442399/" target="_blank"><span class="date">Sat 05 Dec</span><span class="route">Salzburg <span class="arrow">→</span> Vienna</span><span class="price">$4,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442109/" target="_blank"><span class="date">Sat 05 Dec</span><span class="route">St Moritz <span class="arrow">→</span> Milan</span><span class="price">$7,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442122/" target="_blank"><span class="date">Sat 05 Dec</span><span class="route">Cyprus <span class="arrow">→</span> Tel Aviv</span><span class="price">$7,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442452/" target="_blank"><span class="date">Sat 05 Dec</span><span class="route">Rome <span class="arrow">→</span> Alicante</span><span class="price">$19,170</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442367/" target="_blank"><span class="date">Sun 06 Dec</span><span class="route">Milan <span class="arrow">→</span> Florence</span><span class="price">$4,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1441773/" target="_blank"><span class="date">Sun 06 Dec</span><span class="route">Munich <span class="arrow">→</span> London</span><span class="price">$12,830</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442340/" target="_blank"><span class="date">Sun 06 Dec</span><span class="route">Paris <span class="arrow">→</span> Lagos</span><span class="price">$31,250</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442307/" target="_blank"><span class="date">Mon 07 Dec</span><span class="route">Cyprus <span class="arrow">→</span> Tel Aviv</span><span class="price">$5,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442260/" target="_blank"><span class="date">Mon 07 Dec</span><span class="route">Geneva <span class="arrow">→</span> Lyon</span><span class="price">$7,000</span></a>
+<a class="deal" href="https://flyxo.com/deals/1442443/" target="_blank"><span class="date">Mon 07 Dec</span><span class="route">Naples <span class="arrow">→</span> Olbia</span><span class="price">$8,750</span></a></div></section>
+<footer>Deals from <a href="https://flyxo.com/flight-deals/">flyxo.com/flight-deals</a> · updated every morning (Toronto time)</footer>
+</main></body></html>
