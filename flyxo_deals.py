@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Juice Force One - FlyXO empty leg deals tracker.
+Juice Force One - private jet empty leg deals tracker.
 
 - Loads https://flyxo.com/flight-deals/ in headless Google Chrome (the deals are
   rendered by JavaScript, so a plain download would see nothing).
+- Downloads https://www.chartright.com/empty-legs/ (plain HTML).
 - Keeps empty legs departing Toronto, arriving in Toronto, or departing a European city.
 - Sends a macOS notification whenever there are Toronto -> Caribbean empty legs.
 - Writes a dashboard page (deals.html) and opens it with --open.
@@ -20,10 +21,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
 URL = "https://flyxo.com/flight-deals/"
+CHARTRIGHT_URL = "https://www.chartright.com/empty-legs/"
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
+REFRESH_HOURS = 3  # how often the Mac job and the website job run
 CHROME = os.environ.get("CHROME_PATH") or (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform == "darwin" else "google-chrome")
 SITE = {"on": False, "url": ""}  # set by --site (shared web page built in the cloud)
@@ -123,6 +128,34 @@ def is_highlight(city):
     return in_region(city, HIGHLIGHT)
 
 
+# Chartright gives ICAO airport codes, which are exact - use them when present.
+TORONTO_ICAO = {"CYYZ", "CYTZ"}
+HIGHLIGHT_ICAO = TORONTO_ICAO | {"EHAM"}
+EUROPE_ICAO_PREFIXES = (
+    "EB", "ED", "EE", "EF", "EG", "EH", "EI", "EK", "EL", "EN", "EP", "ES", "ET", "EV", "EY", "BI",
+    "LA", "LB", "LC", "LD", "LE", "LF", "LG", "LH", "LI", "LJ", "LK", "LM", "LN", "LO", "LP", "LQ",
+    "LR", "LS", "LU", "LW", "LX", "LY", "LZ", "UK", "UM")
+EUROPE_TURKEY_ICAO = {"LTBA", "LTFM", "LTFJ"}  # Istanbul airports only
+CARIBBEAN_ICAO_PREFIXES = (
+    "MY", "MB", "MW", "MK", "MD", "MU", "MT", "TJ", "TN", "TF", "TQ", "TA", "TK", "TL", "TV", "TG",
+    "TB", "TT", "TU", "TI", "TD", "TR")
+
+
+def at(d, side, kind):
+    """Is the deal's departure ('from') or arrival ('to') in Toronto/Europe/Caribbean/highlight?"""
+    city, code = d[side], d.get(side + "_code", "").upper()
+    if kind == "toronto":
+        return code in TORONTO_ICAO if code else in_region(city, TORONTO)
+    if kind == "europe":
+        return (code.startswith(EUROPE_ICAO_PREFIXES) or code in EUROPE_TURKEY_ICAO) if code \
+            else in_region(city, EUROPE)
+    if kind == "caribbean":
+        return code.startswith(CARIBBEAN_ICAO_PREFIXES) if code else in_region(city, CARIBBEAN)
+    if kind == "highlight":
+        return code in HIGHLIGHT_ICAO if code else in_region(city, HIGHLIGHT)
+    raise ValueError(kind)
+
+
 # ---------------------------------------------------------------- scraping
 
 def render_page():
@@ -205,7 +238,10 @@ def parse_deals(dom, today):
             continue
         m = re.search(r"/deals/(\d+)", c["href"])
         date = parse_date(c["p"][1], today)
+        amount, cur = parse_money(prices[0] if prices else "")
         deals.append({
+            "source": "XO",
+            "amount": amount, "currency": cur,
             "id": m.group(1) if m else c["href"],
             "url": c["href"] if c["href"].startswith("http") else "https://flyxo.com" + c["href"],
             "weekday": c["p"][0],
@@ -218,9 +254,88 @@ def parse_deals(dom, today):
     return deals
 
 
+def parse_money(text):
+    """'$4,000' -> (4000, 'USD'); '$26,800 CAD' -> (26800, 'CAD'); '€5,000' -> (5000, 'EUR')."""
+    t = text.upper()
+    digits = re.sub(r"[^\d]", "", t.split(".")[0])
+    amount = int(digits) if digits else 0
+    for code in ("CAD", "USD", "EUR", "GBP"):
+        if code in t:
+            return amount, code
+    if "€" in t:
+        return amount, "EUR"
+    if "£" in t:
+        return amount, "GBP"
+    if "C$" in t or "CA$" in t:
+        return amount, "CAD"
+    return amount, "USD"  # FlyXO shows plain "$" = US dollars
+
+
+def fetch_chartright():
+    req = urllib.request.Request(CHARTRIGHT_URL, headers={"User-Agent": UA, "Accept-Language": "en-CA,en"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def parse_chartright(page):
+    deals = []
+    for block in page.split('<div class="quick-quotes"')[1:]:
+        def g(pat):
+            m = re.search(pat, block, re.S)
+            return re.sub(r"\s+", " ", html.unescape(m.group(1))).strip() if m else ""
+        frm, to = g(r'class="airportFrom_city">([^<]*)<'), g(r'class="airportTo_city">([^<]*)<')
+        price = g(r'class="price-trip-price">([^<]*)<')
+        try:
+            date = dt.datetime.strptime(g(r'class="date">\s*Departure\s*([^<]*)<'), "%B %d, %Y").date().isoformat()
+        except ValueError:
+            continue
+        if not frm or not to:
+            continue
+        amount, cur = parse_money(price)
+        deals.append({
+            "source": "Chartright",
+            "id": "cr-" + g(r'data-id="([^"]+)"'),
+            "url": CHARTRIGHT_URL,
+            "date": date,
+            "from": frm, "from_code": g(r'class="airportFrom">([^<]*)<'),
+            "to": to, "to_code": g(r'class="airportTo">([^<]*)<'),
+            "price": price, "amount": amount, "currency": cur,
+            "aircraft": g(r'class="title">([^<]*)<'), "category": g(r'class="type">([^<]*)<'),
+            "seats": g(r'<strong>(\d+)</strong>\s*Passengers'),
+            "type": "Empty leg",
+        })
+    return deals
+
+
+# ---- exchange rates (European Central Bank via frankfurter.app), per 1 USD
+FX_FALLBACK = {"USD": 1.0, "CAD": 1.38, "EUR": 0.92, "GBP": 0.79}
+
+
+def get_rates(previous=None):
+    try:
+        req = urllib.request.Request("https://api.frankfurter.app/latest?from=USD&to=CAD,EUR,GBP",
+                                     headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            data = json.load(r)
+        rates = {"USD": 1.0}
+        rates.update({k: float(v) for k, v in data["rates"].items()})
+        return rates, data.get("date", "")
+    except Exception:  # noqa: BLE001
+        if previous and previous.get("rates"):
+            return previous["rates"], previous.get("date", "") + " (cached)"
+        return dict(FX_FALLBACK), "approximate"
+
+
+RATES = dict(FX_FALLBACK)
+
+
+def usd(d):
+    return d.get("amount", 0) / RATES.get(d.get("currency", "USD"), 1.0)
+
+
 def price_value(d):
-    digits = re.sub(r"[^\d]", "", d.get("price", ""))
-    return int(digits) if digits else 10**9
+    v = usd(d)
+    return v if v else 10**9
 
 
 # ---------------------------------------------------------------- outputs
@@ -276,7 +391,8 @@ def build_email(to_caribbean, test=False):
     n = len(to_caribbean)
     subject = "{}{} Toronto → Caribbean empty leg{} today".format(
         "[TEST] " if test else "", n, "" if n == 1 else "s")
-    lines = ["{}  {} → {}  {}\n  {}".format(fmt_date(d["date"]), d["from"], d["to"], d["price"], d["url"])
+    lines = ["{}  {} → {}  {}  ({})\n  {}".format(fmt_date(d["date"]), d["from"], d["to"], d["price"],
+                                                 d.get("source", "XO"), d["url"])
              for d in to_caribbean]
     text = "Empty legs from Toronto to the Caribbean on flyxo.com:\n\n" + "\n\n".join(lines) + \
         "\n\nAll deals: " + URL + "\n"
@@ -345,21 +461,29 @@ def card_rows(deals, new_ids):
             nice = d["date"]
         badge = '<span class="new">NEW</span>' if d["id"] in new_ids else ""
 
-        def city(name):
-            esc = html.escape(name)
-            return '<b class="hl-city">{}</b>'.format(esc) if is_highlight(name) else esc
+        def city(side):
+            esc = html.escape(d[side])
+            return '<b class="hl-city">{}</b>'.format(esc) if at(d, side, "highlight") else esc
 
-        hl = is_highlight(d["from"]) or is_highlight(d["to"])
+        hl = at(d, "from", "highlight") or at(d, "to", "highlight")
+        extra = " · ".join(x for x in (d.get("aircraft", ""), d.get("category", ""),
+                                       (d["seats"] + " seats") if d.get("seats") else "") if x)
+        sub = '<span class="sub">{}</span>'.format(html.escape(extra)) if extra else ""
         rows.append(
             '<a class="deal{cls}" href="{url}" target="_blank"><span class="date">{date}</span>'
-            '<span class="route">{f} <span class="arrow">→</span> {t}</span>{badge}'
-            '<span class="price">{price}</span></a>'.format(
-                cls=" hl" if hl else "", url=html.escape(d["url"]), date=html.escape(nice), f=city(d["from"]),
-                t=city(d["to"]), price=html.escape(d["price"]), badge=badge))
+            '<span class="route"><span class="leg">{f} <span class="arrow">→</span> {t}</span>{sub}</span>{badge}'
+            '<span class="src src-{srck}">{src}</span>'
+            '<span class="price" data-amt="{amt}" data-cur="{cur}" data-orig="{orig}">{price}</span></a>'.format(
+                cls=" hl" if hl else "", url=html.escape(d["url"]), date=html.escape(nice), f=city("from"),
+                t=city("to"), sub=sub, badge=badge, src=html.escape(d.get("source", "XO")),
+                srck=re.sub(r"[^a-z]", "", d.get("source", "xo").lower()),
+                amt=d.get("amount", 0), cur=d.get("currency", "USD"), orig=html.escape(d["price"]),
+                price=html.escape(d["price"])))
     return "\n".join(rows)
 
 
-def write_dashboard(groups, new_ids, checked_at, total):
+def write_dashboard(groups, new_ids, info):
+    """info: checked_at, checked_iso, next_check, counts {source: n}, warnings [..], rates, rates_date."""
     sections, stats = [], []
     for title, note, deals, accent in groups:
         sections.append(
@@ -369,7 +493,10 @@ def write_dashboard(groups, new_ids, checked_at, total):
                 note=html.escape(note), rows=card_rows(deals, new_ids)))
         stats.append('<div class="stat{cls}"><b>{n}</b><span>{t}</span></div>'.format(
             cls=" accent" if accent else "", n=len(deals), t=html.escape(title)))
-    # Artwork sits next to deals.html (copied there by install.sh); skip it if missing.
+    sources = " + ".join("{} {}".format(n, html.escape(src)) for src, n in info["counts"].items())
+    warn = "".join('<p class="warn">{}</p>'.format(html.escape(w)) for w in info["warnings"])
+    rates_json = json.dumps({"rates": info["rates"], "date": info["rates_date"]})
+    # Artwork sits next to the page (install.sh / --site copy it there); skip it if missing.
     has_bg = (DASHBOARD.parent / "bg.jpg").exists()
     has_hero = (DASHBOARD.parent / "hero.jpg").exists()
     page = """<!doctype html><html><head><meta charset="utf-8">
@@ -399,12 +526,26 @@ letter-spacing:.06em;margin:8px 0 6px;text-transform:uppercase;
 background:linear-gradient(180deg,#fff 20%,#e9dcc0 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
 text-shadow:0 2px 30px rgba(0,0,0,.35)}
 .meta{color:rgba(244,241,234,.78);font-size:13px;margin:0;text-shadow:0 1px 8px rgba(0,0,0,.5)}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:18px 0 26px}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:18px 0 0;padding:10px 12px;border-radius:16px;
+background:var(--glass);border:1px solid var(--glass-edge);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+.seg{display:inline-flex;background:rgba(255,255,255,.06);border-radius:10px;padding:3px}
+.seg button{all:unset;cursor:pointer;font-size:13px;font-weight:650;letter-spacing:.04em;padding:6px 12px;border-radius:8px;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#0b0f1a}
+.seg button:focus-visible,.refresh:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.refresh{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:650;
+padding:7px 14px;border-radius:10px;background:linear-gradient(180deg,#f0d38c,#d7a948);color:#1b1404;box-shadow:0 6px 18px rgba(215,169,72,.25)}
+.refresh:hover{filter:brightness(1.06)}
+.refresh svg{width:15px;height:15px}
+.refresh.busy svg{animation:spin .9s linear infinite}.refresh.busy{opacity:.85;cursor:progress}
+@keyframes spin{to{transform:rotate(360deg)}}
+.status{font-size:12px;color:var(--muted);flex:1;min-width:180px;text-align:right}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0 26px}
 .stat{background:var(--glass);border:1px solid var(--glass-edge);border-radius:16px;padding:14px 16px;
 -webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%)}
 .stat b{display:block;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .stat span{font-size:12px;color:var(--muted)}
 .stat.accent b{color:var(--aqua)}
+.warn{margin:0 0 14px;padding:10px 14px;border-radius:12px;background:rgba(255,159,107,.12);border:1px solid rgba(255,159,107,.35);font-size:13px}
 .panel{background:var(--glass);border:1px solid var(--glass-edge);border-radius:20px;padding:20px 22px 8px;margin-bottom:22px;
 -webkit-backdrop-filter:blur(22px) saturate(140%);backdrop-filter:blur(22px) saturate(140%);box-shadow:0 18px 50px rgba(0,0,0,.35)}
 .panel header{display:flex;align-items:center;gap:10px}
@@ -414,36 +555,134 @@ h2{font-size:18px;margin:0;font-weight:650;letter-spacing:.01em}
 box-shadow:0 0 0 1px rgba(95,224,208,.15),0 18px 60px rgba(30,180,170,.18)}
 .panel.accent .count{background:var(--aqua)}
 .note{color:var(--faint);margin:4px 0 10px;font-size:13px}
-.deal{display:flex;gap:16px;align-items:center;padding:12px 10px;margin:0 -10px;border-top:1px solid var(--line);
+.deal{display:flex;gap:14px;align-items:center;padding:12px 10px;margin:0 -10px;border-top:1px solid var(--line);
 color:inherit;text-decoration:none;border-radius:10px;transition:background .15s}
 .deal:hover{background:rgba(255,255,255,.06)}
 .deal.hl{background:linear-gradient(90deg,var(--gold-bg),rgba(232,194,106,.03));box-shadow:inset 3px 0 0 var(--gold);border-top-color:transparent}
 .deal.hl:hover{background:linear-gradient(90deg,rgba(232,194,106,.2),rgba(232,194,106,.05))}
 .hl-city{color:var(--gold);font-weight:650}
 .date{width:96px;flex:none;color:var(--muted);font-variant-numeric:tabular-nums;font-size:14px}
-.route{flex:1;min-width:0}.arrow{color:var(--faint);margin:0 4px}
-.price{font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.route{flex:1;min-width:0;display:flex;flex-direction:column}.arrow{color:var(--faint);margin:0 4px}
+.sub{font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.src{flex:none;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:6px;
+color:var(--muted);border:1px solid rgba(255,255,255,.14)}
+.src-chartright{color:#9fd3ff;border-color:rgba(159,211,255,.35)}
+.price{flex:none;min-width:96px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.price.conv:before{content:"≈ ";color:var(--faint);font-weight:500}
 .new{font-size:10px;font-weight:800;color:#1a0d05;background:var(--new);border-radius:6px;padding:2px 6px;letter-spacing:.08em}
 .empty{color:var(--faint);padding:6px 0 14px;margin:0;font-style:italic}
 .legend{display:inline-flex;align-items:center;gap:6px;color:var(--muted)}
 .swatch{width:10px;height:10px;border-radius:3px;background:var(--gold)}
-footer{color:var(--faint);font-size:12px;text-align:center;margin-top:30px}
+footer{color:var(--faint);font-size:12px;text-align:center;margin-top:30px;line-height:1.7}
 footer a{color:var(--muted)}
-@media (max-width:640px){main{padding:20px 14px 56px}h1{font-size:clamp(26px,8.4vw,38px);letter-spacing:.03em;line-height:1.05}.hero-inner{padding:20px}.eyebrow{font-size:10px}.meta{font-size:12px}.stats{grid-template-columns:repeat(2,1fr);gap:10px}.stat{padding:12px}.stat b{font-size:24px}.panel{padding:16px 16px 6px}.hero{aspect-ratio:auto;min-height:340px}.deal{gap:10px}.date{width:78px;font-size:13px}}
+@media (max-width:640px){main{padding:20px 14px 56px}h1{font-size:clamp(26px,8.4vw,38px);letter-spacing:.03em;line-height:1.05}
+.hero-inner{padding:20px}.eyebrow{font-size:10px}.meta{font-size:12px}.stats{grid-template-columns:repeat(2,1fr);gap:10px}
+.stat{padding:12px}.stat b{font-size:24px}.panel{padding:16px 16px 6px}.hero{aspect-ratio:auto;min-height:340px}.deal{gap:10px}
+.src{display:none}.price{min-width:0}.status{text-align:left;min-width:100%}
+.deal{flex-wrap:wrap;row-gap:2px}.date{flex-basis:100%;width:auto;font-size:12px}.leg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 </style></head><body><main>
 <div class="hero"><div class="hero-inner">
 <div class="eyebrow">Private jet empty legs</div>
 <h1>Juice Force One</h1>
-<p class="meta">Checked @@CHECKED@@ · @@TOTAL@@ deals on flyxo.com · <span class="legend"><span class="swatch"></span>Toronto &amp; Amsterdam</span></p>
+<p class="meta"><span class="legend"><span class="swatch"></span>Toronto &amp; Amsterdam</span> highlighted</p>
 </div></div>
+<div class="bar">
+<div class="seg" role="group" aria-label="Currency">
+<button type="button" data-c="CAD">CAD</button><button type="button" data-c="USD">USD</button><button type="button" data-c="EUR">EUR</button>
+</div>
+<button type="button" class="refresh" id="refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg><span>Refresh</span></button>
+<span class="status" id="status"></span>
+</div>
+<div id="content" data-checked="@@CHECKEDISO@@" data-checked-text="@@CHECKED@@" data-next="@@NEXT@@">
+<script type="application/json" id="fx">@@RATES@@</script>
 <div class="stats">@@STATS@@</div>
+@@WARN@@
 @@SECTIONS@@
-<footer>Deals from <a href="https://flyxo.com/flight-deals/">flyxo.com/flight-deals</a> · @@FOOTNOTE@@</footer>
-</main></body></html>"""
+<footer>@@SOURCES@@ deals from <a href="https://flyxo.com/flight-deals/">flyxo.com</a> and
+<a href="https://www.chartright.com/empty-legs/">chartright.com</a> · checked automatically every @@HOURS@@ hours@@FOOTNOTE@@<br>
+Converted prices (≈) use European Central Bank rates from @@RATESDATE@@.</footer>
+</div>
+</main>
+<script>
+(function () {
+  var EURO = "AT BE HR CY EE FI FR DE GR IE IT LV LT LU MT NL PT SK SI ES AD MC SM VA ME XK".split(" ");
+  var content = document.getElementById("content"), statusEl = document.getElementById("status");
+  var btn = document.getElementById("refresh"), cur = "USD", chosen = false;
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  function fx() { try { return JSON.parse(document.getElementById("fx").textContent).rates; } catch (e) { return {USD: 1}; } }
+  function fmt(v, c) { var n = Math.round(v).toLocaleString("en-US"); return c === "EUR" ? "€" + n : (c === "CAD" ? "C$" + n : "US$" + n); }
+  function apply() {
+    var r = fx();
+    document.querySelectorAll(".seg button").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.c === cur); });
+    document.querySelectorAll(".price[data-amt]").forEach(function (el) {
+      var a = +el.dataset.amt, c = el.dataset.cur;
+      if (!a || !r[c] || !r[cur]) { el.textContent = el.dataset.orig; el.classList.remove("conv"); return; }
+      el.textContent = fmt(a / r[c] * r[cur], cur);
+      el.classList.toggle("conv", c !== cur);
+      el.title = c !== cur ? "Listed as " + el.dataset.orig : "";
+    });
+  }
+  function setCur(c, manual) { cur = c; if (manual) { chosen = true; store("jfo-currency", c); } apply(); }
+  function guessFromZone() {
+    var z = ""; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
+    if (/^Europe\//.test(z)) return "EUR";
+    if (/^America\/(Toronto|Montreal|Vancouver|Edmonton|Winnipeg|Halifax|Regina|St_Johns|Moncton|Whitehorse|Yellowknife|Iqaluit|Glace_Bay|Goose_Bay|Swift_Current|Dawson_Creek|Creston|Fort_Nelson|Rankin_Inlet|Resolute|Cambridge_Bay|Inuvik|Atikokan|Nipigon|Thunder_Bay|Rainy_River)$/.test(z)) return "CAD";
+    return "USD";
+  }
+  function fromCountry(cc) { cc = (cc || "").trim().toUpperCase(); return cc === "CA" ? "CAD" : (EURO.indexOf(cc) >= 0 ? "EUR" : (cc ? "USD" : null)); }
+  function timeout(ms) { return new Promise(function (_, rej) { setTimeout(function () { rej(new Error("timeout")); }, ms); }); }
+  // Default currency: the visitor's own choice, else their country (from IP), else their time zone.
+  var saved = store("jfo-currency");
+  if (saved) { chosen = true; setCur(saved); }
+  else {
+    setCur(guessFromZone());
+    var cached = null; try { cached = sessionStorage.getItem("jfo-country"); } catch (e) {}
+    var lookup = cached ? Promise.resolve(cached) :
+      Promise.race([fetch("https://ipapi.co/country/").then(function (r) { if (!r.ok) throw 0; return r.text(); }), timeout(3000)])
+        .catch(function () { return Promise.race([fetch("https://api.country.is/").then(function (r) { return r.json(); }).then(function (j) { return j.country; }), timeout(3000)]); });
+    lookup.then(function (cc) {
+      try { sessionStorage.setItem("jfo-country", cc); } catch (e) {}
+      var c = fromCountry(cc); if (c && !chosen) setCur(c);
+    }).catch(function () {});
+  }
+  document.querySelectorAll(".seg button").forEach(function (b) { b.addEventListener("click", function () { setCur(b.dataset.c, true); }); });
+
+  function showStatus(extra) {
+    var t = "Checked " + content.dataset.checkedText;
+    if (content.dataset.next) t += " · next automatic check " + content.dataset.next;
+    statusEl.textContent = extra ? extra + " · " + t : t;
+  }
+  showStatus();
+  var native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.jfo;
+  function busy(on) { btn.classList.toggle("busy", on); btn.querySelector("span").textContent = on ? "Checking…" : "Refresh"; }
+  function reload(quiet) {
+    if (native) { busy(true); statusEl.textContent = "Checking flyxo.com and chartright.com…"; native.postMessage("refresh"); return; }
+    if (!quiet) { busy(true); statusEl.textContent = "Loading the latest deals…"; }
+    var before = content.dataset.checked;
+    return fetch(location.pathname + "?t=" + Date.now(), {cache: "no-store"})
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+      .then(function (txt) {
+        var doc = new DOMParser().parseFromString(txt, "text/html"), fresh = doc.getElementById("content");
+        if (!fresh) throw new Error("bad page");
+        var changed = fresh.dataset.checked !== before;
+        content.replaceWith(fresh); content = fresh; apply();
+        if (!quiet || changed) showStatus(changed ? "Updated just now" : "Already the latest");
+      })
+      .catch(function () { if (!quiet) showStatus("Couldn't load updates - check your connection"); })
+      .then(function () { busy(false); });
+  }
+  btn.addEventListener("click", function () { reload(false); });
+  if (!native) {
+    setInterval(function () { if (!document.hidden) reload(true); }, 15 * 60 * 1000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) reload(true); });
+  }
+})();
+</script>
+</body></html>"""
     if SITE["on"]:
         base = SITE["url"]
-        desc = "{} Toronto & European private jet empty legs, updated every morning.".format(
-            sum(len(g[2]) for g in groups))
+        desc = "{} Toronto & European private jet empty legs from XO and Chartright, updated every {} hours.".format(
+            sum(len(g[2]) for g in groups), REFRESH_HOURS)
         head = ('<meta name="description" content="{d}">'
                 '<meta property="og:title" content="Juice Force One">'
                 '<meta property="og:description" content="{d}">'
@@ -453,12 +692,19 @@ footer a{color:var(--muted)}
                 '<link rel="icon" type="image/png" href="icon.png">'
                 '<link rel="apple-touch-icon" href="icon.png">'
                 '<meta name="theme-color" content="#05070d">').format(d=html.escape(desc), b=html.escape(base))
-        foot = "updated every morning (Toronto time)"
+        foot = " (times shown are Toronto time)"
     else:
-        head, foot = "", "checked daily at 8:00"
-    page = (page.replace("@@HEADEXTRA@@", head).replace("@@FOOTNOTE@@", foot).replace("@@BG@@", 'url("bg.jpg") center 42%/cover no-repeat,' if has_bg else "")
+        head, foot = "", ""
+    page = (page.replace("@@HEADEXTRA@@", head).replace("@@FOOTNOTE@@", foot)
+            .replace("@@BG@@", 'url("bg.jpg") center 42%/cover no-repeat,' if has_bg else "")
             .replace("@@HERO@@", 'url("hero.jpg")' if has_hero else "")
-            .replace("@@CHECKED@@", html.escape(checked_at)).replace("@@TOTAL@@", str(total))
+            .replace("@@CHECKEDISO@@", html.escape(info["checked_iso"]))
+            .replace("@@CHECKED@@", html.escape(info["checked_at"]))
+            .replace("@@NEXT@@", html.escape(info["next_check"]))
+            .replace("@@RATES@@", rates_json.replace("</", "<\\/"))
+            .replace("@@RATESDATE@@", html.escape(info["rates_date"] or "today"))
+            .replace("@@HOURS@@", str(REFRESH_HOURS))
+            .replace("@@SOURCES@@", sources).replace("@@WARN@@", warn)
             .replace("@@STATS@@", "".join(stats)).replace("@@SECTIONS@@", "\n".join(sections)))
     DASHBOARD.write_text(page, encoding="utf-8")
 
@@ -508,48 +754,72 @@ def main():
         return
 
     today = dt.date.today()
-    try:
-        deals = parse_deals(render_page(), today)
-    except Exception as e:  # noqa: BLE001
-        log("ERROR " + repr(e))
-        if not args.quiet:
-            notify("Juice Force One", "Couldn't check flyxo.com: {}".format(e))
-        sys.exit(1)
-
-    if not deals:
-        log("ERROR no deals parsed (page layout may have changed)")
-        if not args.quiet:
-            notify("Juice Force One", "No deals found on flyxo.com - the page layout may have changed.")
-        if args.open and DASHBOARD.exists():
-            subprocess.run(["open", str(DASHBOARD)])
-        sys.exit(1)
-
-    deals = [d for d in deals if d["date"] >= today.isoformat()]
-    deals.sort(key=lambda d: (d["date"], price_value(d)))
-
-    from_toronto = [d for d in deals if is_toronto(d["from"])]
-    to_toronto = [d for d in deals if is_toronto(d["to"]) and not is_toronto(d["from"])]
-    to_caribbean = [d for d in from_toronto if in_region(d["to"], CARIBBEAN)]
-    from_europe = [d for d in deals if in_region(d["from"], EUROPE)]
-
     state = {}
     if STATE_FILE.exists():
         try:
             state = json.loads(STATE_FILE.read_text())
         except ValueError:
             state = {}
+
+    # --- collect from every source; one source failing doesn't stop the others
+    deals, warnings, counts, errors = [], [], {}, []
+    for name, fetch in (("XO", lambda: parse_deals(render_page(), today)),
+                        ("Chartright", lambda: parse_chartright(fetch_chartright()))):
+        try:
+            got = fetch()
+        except Exception as e:  # noqa: BLE001
+            got, err = [], repr(e)
+        else:
+            err = "" if got else "no deals found (the page layout may have changed)"
+        if err:
+            errors.append("{}: {}".format(name, err))
+            warnings.append("{} couldn't be checked this time - showing the other source only.".format(name))
+        counts[name] = len(got)
+        deals += got
+
+    if not deals:
+        log("ERROR " + "; ".join(errors))
+        if not args.quiet:
+            notify("Juice Force One", "Couldn't check the deal sites: " + "; ".join(errors))
+        if args.open and DASHBOARD.exists():
+            subprocess.run(["open", str(DASHBOARD)])
+        sys.exit(1)
+
+    global RATES
+    RATES, rates_date = get_rates(state.get("fx"))
+
+    deals = [d for d in deals if d["date"] >= today.isoformat()]
+    deals.sort(key=lambda d: (d["date"], price_value(d)))
+
+    from_toronto = [d for d in deals if at(d, "from", "toronto")]
+    to_toronto = [d for d in deals if at(d, "to", "toronto") and not at(d, "from", "toronto")]
+    to_caribbean = [d for d in from_toronto if at(d, "to", "caribbean")]
+    from_europe = [d for d in deals if at(d, "from", "europe")]
+
     seen = set(state.get("seen_ids", []))
     tracked = from_toronto + to_toronto + from_europe
     new_ids = {d["id"] for d in tracked if d["id"] not in seen} if seen else set()
 
-    checked_at = dt.datetime.now().strftime("%a %d %b %Y, %H:%M")
+    now = dt.datetime.now()
+    if SITE["on"]:  # GitHub runs on the UTC clock; show the time in Toronto (TZ is set by the workflow)
+        u = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
+        nxt = (u + dt.timedelta(hours=REFRESH_HOURS - u.hour % REFRESH_HOURS)).astimezone()
+        next_text = "around " + nxt.strftime("%H:%M")
+    else:
+        b = now.replace(minute=0, second=0, microsecond=0)
+        next_text = "at " + (b + dt.timedelta(hours=REFRESH_HOURS - now.hour % REFRESH_HOURS)).strftime("%H:%M")
+    every = "Checked every {} hours.".format(REFRESH_HOURS)
     write_dashboard([
-        ("Toronto → Caribbean", "Updated every morning." if SITE["on"] else
+        ("Toronto → Caribbean", every if SITE["on"] else
          "You get a notification (and email, if set up) every day these exist.", to_caribbean, True),
         ("Departing Toronto", "All empty legs leaving Toronto.", from_toronto, False),
         ("Arriving in Toronto", "All empty legs flying into Toronto, from anywhere.", to_toronto, False),
         ("Departing Europe", "Empty legs leaving a European city.", from_europe, False),
-    ], new_ids, checked_at, len(deals))
+    ], new_ids, {
+        "checked_at": now.strftime("%a %d %b, %H:%M"), "checked_iso": now.isoformat(timespec="seconds"),
+        "next_check": next_text, "counts": counts, "warnings": warnings,
+        "rates": {k: round(v, 6) for k, v in RATES.items()}, "rates_date": rates_date,
+    })
 
     email_status = "no Caribbean deals"
     last_email = state.get("last_email_date")
@@ -561,30 +831,41 @@ def main():
             if email_status.startswith("emailed"):
                 last_email = today.isoformat()
 
+    # Caribbean notification: once a day, plus whenever a new one appears (checks run every few hours).
+    carib_ids = sorted(d["id"] for d in to_caribbean)
+    notified = set(state.get("carib_notified_ids", [])) if state.get("carib_notify_date") == today.isoformat() else set()
+    carib_new = [d for d in to_caribbean if d["id"] not in notified]
+
     STATE_FILE.write_text(json.dumps({
-        "last_check": dt.datetime.now().isoformat(timespec="seconds"),
+        "last_check": now.isoformat(timespec="seconds"),
         "last_email_date": last_email,
+        "carib_notify_date": today.isoformat() if (carib_new or notified) else state.get("carib_notify_date"),
+        "carib_notified_ids": sorted(notified | set(carib_ids)) if not args.quiet else sorted(notified),
+        "fx": {"rates": RATES, "date": rates_date.replace(" (cached)", "")},
         "seen_ids": sorted(seen | {d["id"] for d in tracked}),
+        "counts": counts, "errors": errors,
         "toronto": from_toronto, "to_toronto": to_toronto, "toronto_caribbean": to_caribbean, "europe": from_europe,
     }, indent=1))
 
-    log("ok: {} total, {} from Toronto, {} into Toronto, {} Toronto->Caribbean, {} from Europe, {} new; {}".format(
-        len(deals), len(from_toronto), len(to_toronto), len(to_caribbean), len(from_europe), len(new_ids),
-        email_status))
+    log("ok: {} | {} from Toronto, {} into Toronto, {} Toronto->Caribbean, {} from Europe, {} new; {}{}".format(
+        ", ".join("{} {}".format(n, s) for s, n in counts.items()), len(from_toronto), len(to_toronto),
+        len(to_caribbean), len(from_europe), len(new_ids), email_status,
+        ("; problems: " + "; ".join(errors)) if errors else ""))
 
     if not args.quiet:
-        if to_caribbean:
-            first = to_caribbean[0]
+        if carib_new:
+            first = carib_new[0]
             more = " (+{} more)".format(len(to_caribbean) - 1) if len(to_caribbean) > 1 else ""
             notify("✈️ Toronto → Caribbean empty leg",
                    "{} → {} on {} for {}{}".format(first["from"], first["to"], first["date"], first["price"], more),
-                   "{} deal{} available today".format(len(to_caribbean), "" if len(to_caribbean) == 1 else "s"))
+                   "{} deal{} available".format(len(to_caribbean), "" if len(to_caribbean) == 1 else "s"))
         elif new_ids:
             notify("Juice Force One", "{} new deal{} for Toronto/Europe. Open Juice Force One to see them.".format(
                 len(new_ids), "" if len(new_ids) == 1 else "s"))
 
-    print("{} deals | from Toronto: {} | into Toronto: {} | Toronto->Caribbean: {} | Europe: {} | new: {}".format(
-        len(deals), len(from_toronto), len(to_toronto), len(to_caribbean), len(from_europe), len(new_ids)))
+    print("{} | from Toronto: {} | into Toronto: {} | Toronto->Caribbean: {} | Europe: {} | new: {}{}".format(
+        ", ".join("{} {}".format(n, s) for s, n in counts.items()), len(from_toronto), len(to_toronto),
+        len(to_caribbean), len(from_europe), len(new_ids), (" | problems: " + "; ".join(errors)) if errors else ""))
     print("Dashboard:", DASHBOARD)
     if args.open:
         subprocess.run(["open", str(DASHBOARD)])

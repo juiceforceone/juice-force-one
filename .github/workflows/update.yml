@@ -2,7 +2,7 @@ name: Update deals
 
 on:
   schedule:
-    - cron: "0 11 * * *"   # every day, 6:00 Toronto (7:00 in summer)
+    - cron: "0 */3 * * *"  # every 3 hours (GitHub may start it a little late)
   workflow_dispatch:        # "Run workflow" button for an instant refresh
 
 permissions:
