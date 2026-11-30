@@ -383,7 +383,7 @@ def write_dashboard(groups, new_ids, checked_at, total):
 *{box-sizing:border-box}
 html{background:#05070d}
 body{margin:0;color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;
-min-height:100vh;background:#05070d}
+min-height:100vh;background:transparent}
 body:before{content:"";position:fixed;inset:0;z-index:-1;background:
 linear-gradient(180deg,rgba(4,7,16,.55) 0%,rgba(4,7,16,.82) 45%,rgba(3,5,11,.95) 100%),
 @@BG@@ #05070d}
