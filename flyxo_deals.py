@@ -605,7 +605,10 @@ Converted prices (≈) use European Central Bank rates from @@RATESDATE@@.</foot
 </main>
 <script>
 (function () {
-  var EURO = "AT BE HR CY EE FI FR DE GR IE IT LV LT LU MT NL PT SK SI ES AD MC SM VA ME XK".split(" ");
+  // Every European country defaults to EUR (closest of the three, even where the euro isn't used).
+  var EUROPE = ("AD AL AT BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GI GR HR HU IE IM IS IT JE GG LI LT LU LV " +
+                "MC MD ME MK MT NL NO PL PT RO RS SE SI SK SM UA VA XK").split(" ");
+  var KEY = "jfo-currency-v2";  // v2: ignores choices saved by the first version of the page
   var content = document.getElementById("content"), statusEl = document.getElementById("status");
   var btn = document.getElementById("refresh"), cur = "USD", chosen = false;
   function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
@@ -622,26 +625,36 @@ Converted prices (≈) use European Central Bank rates from @@RATESDATE@@.</foot
       el.title = c !== cur ? "Listed as " + el.dataset.orig : "";
     });
   }
-  function setCur(c, manual) { cur = c; if (manual) { chosen = true; store("jfo-currency", c); } apply(); }
+  function setCur(c, manual) { cur = c; if (manual) { chosen = true; store(KEY, c); } apply(); }
   function guessFromZone() {
     var z = ""; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
     if (/^Europe\//.test(z)) return "EUR";
     if (/^America\/(Toronto|Montreal|Vancouver|Edmonton|Winnipeg|Halifax|Regina|St_Johns|Moncton|Whitehorse|Yellowknife|Iqaluit|Glace_Bay|Goose_Bay|Swift_Current|Dawson_Creek|Creston|Fort_Nelson|Rankin_Inlet|Resolute|Cambridge_Bay|Inuvik|Atikokan|Nipigon|Thunder_Bay|Rainy_River)$/.test(z)) return "CAD";
     return "USD";
   }
-  function fromCountry(cc) { cc = (cc || "").trim().toUpperCase(); return cc === "CA" ? "CAD" : (EURO.indexOf(cc) >= 0 ? "EUR" : (cc ? "USD" : null)); }
+  function fromCountry(cc) {
+    cc = (cc || "").trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(cc)) return null;
+    return cc === "CA" ? "CAD" : (EUROPE.indexOf(cc) >= 0 ? "EUR" : "USD");
+  }
+  function code(t) { t = String(t || "").trim().toUpperCase(); if (!/^[A-Z]{2}$/.test(t)) throw new Error("bad"); return t; }
   function timeout(ms) { return new Promise(function (_, rej) { setTimeout(function () { rej(new Error("timeout")); }, ms); }); }
   // Default currency: the visitor's own choice, else their country (from IP), else their time zone.
-  var saved = store("jfo-currency");
+  var saved = store(KEY);
   if (saved) { chosen = true; setCur(saved); }
   else {
     setCur(guessFromZone());
-    var cached = null; try { cached = sessionStorage.getItem("jfo-country"); } catch (e) {}
+    var cached = null; try { cached = sessionStorage.getItem("jfo-country-v2"); } catch (e) {}
+    // Country from the visitor's IP: country.is first, ipwho.is as backup (both free, no key).
     var lookup = cached ? Promise.resolve(cached) :
-      Promise.race([fetch("https://ipapi.co/country/").then(function (r) { if (!r.ok) throw 0; return r.text(); }), timeout(3000)])
-        .catch(function () { return Promise.race([fetch("https://api.country.is/").then(function (r) { return r.json(); }).then(function (j) { return j.country; }), timeout(3000)]); });
+      Promise.race([fetch("https://api.country.is/").then(function (r) { return r.json(); })
+                      .then(function (j) { return code(j.country); }), timeout(3500)])
+        .catch(function () {
+          return Promise.race([fetch("https://ipwho.is/?fields=country_code").then(function (r) { return r.json(); })
+                                 .then(function (j) { return code(j.country_code); }), timeout(3500)]);
+        });
     lookup.then(function (cc) {
-      try { sessionStorage.setItem("jfo-country", cc); } catch (e) {}
+      try { sessionStorage.setItem("jfo-country-v2", cc); } catch (e) {}
       var c = fromCountry(cc); if (c && !chosen) setCur(c);
     }).catch(function () {});
   }
