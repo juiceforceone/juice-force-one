@@ -277,6 +277,23 @@ def fetch_chartright():
         return r.read().decode("utf-8", "replace")
 
 
+def describe_page(page):
+    """Short summary of a page that had no deals, for the log (helps tell a block from a layout change)."""
+    title = re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
+    flags = [w for w in ("captcha", "challenge", "access denied", "forbidden", "too many requests", "blocked",
+                         "quick-quotes", "empty-legs", "no results", "no empty legs") if w in page.lower()]
+    return "{} bytes, title {!r}, contains {}".format(
+        len(page), html.unescape(title.group(1)).strip()[:80] if title else None, flags or "nothing notable")
+
+
+def chartright_deals():
+    page = fetch_chartright()
+    deals = parse_chartright(page)
+    if not deals:
+        raise RuntimeError("no deals in page: " + describe_page(page))
+    return deals
+
+
 def parse_chartright(page):
     deals = []
     for block in page.split('<div class="quick-quotes"')[1:]:
@@ -777,7 +794,7 @@ def main():
     # --- collect from every source; one source failing doesn't stop the others
     deals, warnings, counts, errors = [], [], {}, []
     for name, fetch in (("XO", lambda: parse_deals(render_page(), today)),
-                        ("Chartright", lambda: parse_chartright(fetch_chartright()))):
+                        ("Chartright", chartright_deals)):
         try:
             got = fetch()
         except Exception as e:  # noqa: BLE001
