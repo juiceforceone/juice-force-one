@@ -501,7 +501,7 @@ def card_rows(deals, new_ids):
 
 
 def write_dashboard(groups, new_ids, info):
-    """info: checked_at, checked_iso, next_check, counts {source: n}, warnings [..], rates, rates_date."""
+    """info: checked_iso / next_iso (UTC; the page shows them in the viewer's time zone), counts, warnings, rates."""
     sections, stats = [], []
     for title, note, deals, accent in groups:
         sections.append(
@@ -512,7 +512,10 @@ def write_dashboard(groups, new_ids, info):
         stats.append('<div class="stat{cls}"><b>{n}</b><span>{t}</span></div>'.format(
             cls=" accent" if accent else "", n=len(deals), t=html.escape(title)))
     sources = " + ".join("{} {}".format(n, html.escape(src)) for src, n in info["counts"].items())
-    warn = "".join('<p class="warn">{}</p>'.format(html.escape(w)) for w in info["warnings"])
+    # [[iso]] in a warning becomes a <time> the page shows in the viewer's own time zone
+    warn = "".join('<p class="warn">{}</p>'.format(re.sub(
+        r"\[\[([^\]]+)\]\]", lambda m: '<time class="t" datetime="{0}">{0}</time>'.format(m.group(1)),
+        html.escape(w))) for w in info["warnings"])
     rates_json = json.dumps({"rates": info["rates"], "date": info["rates_date"]})
     # Artwork sits next to the page (install.sh / --site copy it there); skip it if missing.
     has_bg = (DASHBOARD.parent / "bg.jpg").exists()
@@ -611,7 +614,7 @@ footer a{color:var(--muted)}
 <button type="button" class="refresh" id="refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg><span>Refresh</span></button>
 <span class="status" id="status"></span>
 </div>
-<div id="content" data-checked="@@CHECKEDISO@@" data-checked-text="@@CHECKED@@" data-next="@@NEXT@@">
+<div id="content" data-checked="@@CHECKEDISO@@" data-next="@@NEXTISO@@"@@APPROX@@>
 <script type="application/json" id="fx">@@RATES@@</script>
 <div class="stats">@@STATS@@</div>
 @@WARN@@
@@ -644,8 +647,8 @@ Converted prices (≈) use European Central Bank rates from @@RATESDATE@@.</foot
     });
   }
   function setCur(c, manual) { cur = c; if (manual) { chosen = true; store(KEY, c); } apply(); }
-  function guessFromZone() {
-    var z = ""; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
+  function guessFromZone(z) {
+    if (!z) { try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { z = ""; } }
     if (/^Europe\//.test(z)) return "EUR";
     if (/^America\/(Toronto|Montreal|Vancouver|Edmonton|Winnipeg|Halifax|Regina|St_Johns|Moncton|Whitehorse|Yellowknife|Iqaluit|Glace_Bay|Goose_Bay|Swift_Current|Dawson_Creek|Creston|Fort_Nelson|Rankin_Inlet|Resolute|Cambridge_Bay|Inuvik|Atikokan|Nipigon|Thunder_Bay|Rainy_River)$/.test(z)) return "CAD";
     return "USD";
@@ -657,38 +660,79 @@ Converted prices (≈) use European Central Bank rates from @@RATESDATE@@.</foot
   }
   function code(t) { t = String(t || "").trim().toUpperCase(); if (!/^[A-Z]{2}$/.test(t)) throw new Error("bad"); return t; }
   function timeout(ms) { return new Promise(function (_, rej) { setTimeout(function () { rej(new Error("timeout")); }, ms); }); }
-  // Default currency: the visitor's own choice, else their country (from IP), else their time zone.
-  var saved = store(KEY);
-  if (saved) { chosen = true; setCur(saved); }
-  else {
-    setCur(guessFromZone());
-    var cached = null; try { cached = sessionStorage.getItem("jfo-country-v2"); } catch (e) {}
-    // Country from the visitor's IP: country.is first, ipwho.is as backup (both free, no key).
-    var lookup = cached ? Promise.resolve(cached) :
-      Promise.race([fetch("https://api.country.is/").then(function (r) { return r.json(); })
-                      .then(function (j) { return code(j.country); }), timeout(3500)])
-        .catch(function () {
-          return Promise.race([fetch("https://ipwho.is/?fields=country_code").then(function (r) { return r.json(); })
-                                 .then(function (j) { return code(j.country_code); }), timeout(3500)]);
-        });
-    lookup.then(function (cc) {
-      try { sessionStorage.setItem("jfo-country-v2", cc); } catch (e) {}
-      var c = fromCountry(cc); if (c && !chosen) setCur(c);
-    }).catch(function () {});
+  // ---- where the visitor is (from their IP): country -> currency, time zone -> times on the page
+  var zone = "";  // IANA time zone from the IP lookup; "" = use the device's own setting
+  function geo() {
+    var c = null; try { c = JSON.parse(sessionStorage.getItem("jfo-geo-v3") || "null"); } catch (e) {}
+    if (c && (c.cc || c.tz)) return Promise.resolve(c);
+    // Tried in order (all free, no key, browser-friendly): ipwho.is gives country + time zone, ipapi.is the time zone,
+    // Cloudflare's trace gives the country only (the time zone then comes from the device).
+    var sources = [
+      function () { return fetch("https://ipwho.is/?fields=country_code,timezone").then(function (r) { return r.json(); })
+                      .then(function (j) { return {cc: code(j.country_code), tz: (j.timezone && j.timezone.id) || ""}; }); },
+      function () { return fetch("https://api.ipapi.is/").then(function (r) { return r.json(); })
+                      .then(function (j) { if (!okZone(j.timezone)) throw new Error("bad"); return {cc: "", tz: j.timezone}; }); },
+      function () { return fetch("https://www.cloudflare.com/cdn-cgi/trace").then(function (r) { return r.text(); })
+                      .then(function (t) { var m = /^loc=([A-Z]{2})$/m.exec(t); return {cc: code(m && m[1]), tz: ""}; }); }
+    ];
+    var chain = Promise.reject();
+    sources.forEach(function (src) { chain = chain.catch(function () { return Promise.race([src(), timeout(3500)]); }); });
+    return chain
+      .then(function (g) { try { sessionStorage.setItem("jfo-geo-v3", JSON.stringify(g)); } catch (e) {} return g; });
   }
+  function okZone(z) { if (!z) return false; try { new Intl.DateTimeFormat("en", {timeZone: z}); return true; } catch (e) { return false; } }
+
+  // Default currency: the visitor's own choice, else their country (from IP), else their device's time zone.
+  var saved = store(KEY);
+  if (saved) { chosen = true; setCur(saved); } else { setCur(guessFromZone()); }
+  geo().then(function (g) {
+    if (g.tz && okZone(g.tz)) { zone = g.tz; showStatus(); }
+    var c = fromCountry(g.cc) || (g.tz ? guessFromZone(g.tz) : null); if (c && !chosen) setCur(c);
+  }).catch(function () {});
   document.querySelectorAll(".seg button").forEach(function (b) { b.addEventListener("click", function () { setCur(b.dataset.c, true); }); });
 
-  function showStatus(extra) {
-    var t = "Checked " + content.dataset.checkedText;
-    if (content.dataset.next) t += " · next automatic check " + content.dataset.next;
-    statusEl.textContent = extra ? extra + " · " + t : t;
+  // ---- times
+  // English date style that knows the local zone names: Americas -> en-CA/en-US (EST, PST), else en-GB (GMT, CET).
+  function locale() {
+    var z = zone; if (!z) { try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { z = ""; } }
+    if (/^America\//.test(z)) return guessFromZone(z) === "CAD" ? "en-CA" : "en-US";
+    return "en-GB";
+  }
+  function when(iso, withDay) {
+    var d = new Date(iso); if (isNaN(d)) return "";
+    var o = {hour: "numeric", minute: "2-digit", timeZoneName: "short"};
+    if (withDay) { o.weekday = "short"; o.day = "numeric"; o.month = "short"; }
+    if (zone) o.timeZone = zone;
+    return d.toLocaleString(locale(), o);
+  }
+  function span(ms) {
+    var m = Math.round(Math.abs(ms) / 60000), h = Math.floor(m / 60);
+    return m < 1 ? "under a minute" : (h ? h + " h" + (m % 60 ? " " + (m % 60) + " min" : "") : m + " min");
+  }
+  var lastRefresh = null, note = "";
+  function showStatus() {
+    var d = content.dataset, now = Date.now(), parts = [];
+    var age = now - new Date(d.checked);
+    parts.push("Deals checked " + when(d.checked, true) + (isNaN(age) ? "" : " (" + (age < 60000 ? "just now" : span(age) + " ago") + ")"));
+    if (d.next) {
+      var left = new Date(d.next) - now;
+      parts.push(left > 0 ? "next check " + (d.approx ? "around " : "at ") + when(d.next) + " (in " + span(left) + ")"
+                          : "next check is due any minute");
+    }
+    if (lastRefresh) parts.push("you refreshed at " + when(lastRefresh.toISOString()));
+    statusEl.textContent = (note ? note + " · " : "") + parts.join(" · ");
+    content.querySelectorAll("time.t").forEach(function (t) { t.textContent = when(t.getAttribute("datetime"), true); });
   }
   showStatus();
+  setInterval(showStatus, 30000);  // keep "x min ago" current
+
   var native = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.jfo;
   function busy(on) { btn.classList.toggle("busy", on); btn.querySelector("span").textContent = on ? "Checking…" : "Refresh"; }
   function reload(quiet) {
+    // In the Mac app: re-check both sites right now (the app reloads this page when done).
     if (native) { busy(true); statusEl.textContent = "Checking flyxo.com and chartright.com…"; native.postMessage("refresh"); return; }
-    if (!quiet) { busy(true); statusEl.textContent = "Loading the latest deals…"; }
+    // On the website: pull in the newest published check (the site re-checks every few hours).
+    if (!quiet) { busy(true); statusEl.textContent = "Looking for newer deals…"; }
     var before = content.dataset.checked;
     return fetch(location.pathname + "?t=" + Date.now(), {cache: "no-store"})
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
@@ -697,9 +741,11 @@ Converted prices (≈) use European Central Bank rates from @@RATESDATE@@.</foot
         if (!fresh) throw new Error("bad page");
         var changed = fresh.dataset.checked !== before;
         content.replaceWith(fresh); content = fresh; apply();
-        if (!quiet || changed) showStatus(changed ? "Updated just now" : "Already the latest");
+        if (!quiet) { lastRefresh = new Date(); note = changed ? "✓ Newer deals loaded" : "✓ You already have the newest deals"; }
+        else if (changed) { note = "✓ Newer deals loaded"; }
+        showStatus();
       })
-      .catch(function () { if (!quiet) showStatus("Couldn't load updates - check your connection"); })
+      .catch(function () { if (!quiet) { note = "Couldn't reach the site - check your connection"; showStatus(); } })
       .then(function () { busy(false); });
   }
   btn.addEventListener("click", function () { reload(false); });
@@ -723,15 +769,15 @@ Converted prices (≈) use European Central Bank rates from @@RATESDATE@@.</foot
                 '<link rel="icon" type="image/png" href="icon.png">'
                 '<link rel="apple-touch-icon" href="icon.png">'
                 '<meta name="theme-color" content="#05070d">').format(d=html.escape(desc), b=html.escape(base))
-        foot = " (times shown are Toronto time)"
+        foot = ""
     else:
         head, foot = "", ""
     page = (page.replace("@@HEADEXTRA@@", head).replace("@@FOOTNOTE@@", foot)
             .replace("@@BG@@", 'url("bg.jpg") center 42%/cover no-repeat,' if has_bg else "")
             .replace("@@HERO@@", 'url("hero.jpg")' if has_hero else "")
             .replace("@@CHECKEDISO@@", html.escape(info["checked_iso"]))
-            .replace("@@CHECKED@@", html.escape(info["checked_at"]))
-            .replace("@@NEXT@@", html.escape(info["next_check"]))
+            .replace("@@NEXTISO@@", html.escape(info["next_iso"]))
+            .replace("@@APPROX@@", ' data-approx="1"' if SITE["on"] else "")
             .replace("@@RATES@@", rates_json.replace("</", "<\\/"))
             .replace("@@RATESDATE@@", html.escape(info["rates_date"] or "today"))
             .replace("@@HOURS@@", str(REFRESH_HOURS))
@@ -819,8 +865,9 @@ def main():
                 age = None
             if prev.get("deals") and age is not None and age < dt.timedelta(days=2):
                 got = prev["deals"]
-                when = dt.datetime.fromisoformat(prev["at"]).strftime("%a %d %b, %H:%M")
-                warnings.append("{} didn't respond at the last check - its deals below are from {}.".format(name, when))
+                at_utc = dt.datetime.fromisoformat(prev["at"]).astimezone(dt.timezone.utc).isoformat(timespec="seconds")
+                warnings.append("{} didn't respond at the last check - its deals below are from [[{}]].".format(
+                    name, at_utc))
             else:
                 warnings.append("{} couldn't be checked this time - showing the other source only.".format(name))
         else:
@@ -852,13 +899,10 @@ def main():
     new_ids = {d["id"] for d in tracked if d["id"] not in seen} if seen else set()
 
     now = dt.datetime.now()
-    if SITE["on"]:  # GitHub runs on the UTC clock; show the time in Toronto (TZ is set by the workflow)
-        u = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
-        nxt = (u + dt.timedelta(hours=REFRESH_HOURS - u.hour % REFRESH_HOURS)).astimezone()
-        next_text = "around " + nxt.strftime("%H:%M")
-    else:
-        b = now.replace(minute=0, second=0, microsecond=0)
-        next_text = "at " + (b + dt.timedelta(hours=REFRESH_HOURS - now.hour % REFRESH_HOURS)).strftime("%H:%M")
+    # Next automatic check: GitHub's schedule runs on the UTC clock, the Mac's on local time.
+    ref = dt.datetime.now(dt.timezone.utc) if SITE["on"] else now.astimezone()
+    b = ref.replace(minute=0, second=0, microsecond=0)
+    nxt = b + dt.timedelta(hours=REFRESH_HOURS - ref.hour % REFRESH_HOURS)
     every = "Checked every {} hours.".format(REFRESH_HOURS)
     write_dashboard([
         ("Toronto → Caribbean", every if SITE["on"] else
@@ -867,8 +911,9 @@ def main():
         ("Arriving in Toronto", "All empty legs flying into Toronto, from anywhere.", to_toronto, False),
         ("Departing Europe", "Empty legs leaving a European city.", from_europe, False),
     ], new_ids, {
-        "checked_at": now.strftime("%a %d %b, %H:%M"), "checked_iso": now.isoformat(timespec="seconds"),
-        "next_check": next_text, "counts": counts, "warnings": warnings,
+        "checked_iso": now.astimezone(dt.timezone.utc).isoformat(timespec="seconds"),
+        "next_iso": nxt.astimezone(dt.timezone.utc).isoformat(timespec="seconds"),
+        "counts": counts, "warnings": warnings,
         "rates": {k: round(v, 6) for k, v in RATES.items()}, "rates_date": rates_date,
     })
 
