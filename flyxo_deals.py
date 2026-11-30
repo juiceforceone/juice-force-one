@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
@@ -791,19 +792,39 @@ def main():
         except ValueError:
             state = {}
 
-    # --- collect from every source; one source failing doesn't stop the others
+    # --- collect from every source; one source failing doesn't stop the others.
+    # A failed source is retried once after 30 s (e.g. the Mac just woke up), and if it still
+    # fails we keep showing its deals from the last successful check (up to 2 days old).
     deals, warnings, counts, errors = [], [], {}, []
+    last_good = state.get("last_good", {})
     for name, fetch in (("XO", lambda: parse_deals(render_page(), today)),
                         ("Chartright", chartright_deals)):
-        try:
-            got = fetch()
-        except Exception as e:  # noqa: BLE001
-            got, err = [], repr(e)
-        else:
-            err = "" if got else "no deals found (the page layout may have changed)"
+        got, err = [], ""
+        for attempt in range(2):
+            try:
+                got = fetch()
+                err = "" if got else "no deals found (the page layout may have changed)"
+            except Exception as e:  # noqa: BLE001
+                got, err = [], repr(e)
+            if not err:
+                break
+            if attempt == 0:
+                time.sleep(30)
         if err:
             errors.append("{}: {}".format(name, err))
-            warnings.append("{} couldn't be checked this time - showing the other source only.".format(name))
+            prev = last_good.get(name) or {}
+            try:
+                age = dt.datetime.now() - dt.datetime.fromisoformat(prev.get("at", ""))
+            except ValueError:
+                age = None
+            if prev.get("deals") and age is not None and age < dt.timedelta(days=2):
+                got = prev["deals"]
+                when = dt.datetime.fromisoformat(prev["at"]).strftime("%a %d %b, %H:%M")
+                warnings.append("{} didn't respond at the last check - its deals below are from {}.".format(name, when))
+            else:
+                warnings.append("{} couldn't be checked this time - showing the other source only.".format(name))
+        else:
+            last_good[name] = {"at": dt.datetime.now().isoformat(timespec="seconds"), "deals": got}
         counts[name] = len(got)
         deals += got
 
@@ -873,7 +894,7 @@ def main():
         "carib_notified_ids": sorted(notified | set(carib_ids)) if not args.quiet else sorted(notified),
         "fx": {"rates": RATES, "date": rates_date.replace(" (cached)", "")},
         "seen_ids": sorted(seen | {d["id"] for d in tracked}),
-        "counts": counts, "errors": errors,
+        "counts": counts, "errors": errors, "last_good": last_good,
         "toronto": from_toronto, "to_toronto": to_toronto, "toronto_caribbean": to_caribbean, "europe": from_europe,
     }, indent=1))
 
