@@ -493,7 +493,7 @@ def card_rows(deals, new_ids):
             nice = dt.date.fromisoformat(d["date"]).strftime("%a %d %b")
         except ValueError:
             nice = d["date"]
-        badge = '<span class="new">NEW</span>' if d["id"] in new_ids else ""
+        badge = '<span class="new">NEW</span>' if deal_key(d) in new_ids else ""
 
         def city(side):
             esc = html.escape(d[side])
@@ -814,6 +814,17 @@ OLD = "2000-01-01T00:00:00+00:00"            # placeholder: "already known, not 
 OLD_DT = dt.datetime(2000, 1, 1, tzinfo=dt.timezone.utc)
 
 
+KEY_VERSION = 2  # v2: XO flights are identified by date + route (XO re-issues its deal numbers)
+
+
+def deal_key(d):
+    """Stable identity of a flight. Chartright's ids are stable; XO gives the same flight a new
+    deal number when it re-posts it, so XO flights are identified by date + route instead."""
+    if d.get("source") == "Chartright":
+        return d["id"]
+    return "xo:{}:{}:{}".format(d["date"], norm(d["from"]), norm(d["to"]))
+
+
 def to_utc(text, naive_zone=None):
     """ISO time -> aware UTC datetime. Times without a zone are local (or naive_zone if given)."""
     try:
@@ -956,18 +967,19 @@ def main():
     now_utc = dt.datetime.now(dt.timezone.utc)
     seen = set(state.get("seen_ids", []))
     raw = state.get("first_seen")
-    if raw is None:  # upgrade from older versions: everything already seen counts as old
-        raw = {i: OLD for i in seen}
+    if state.get("key_version") != KEY_VERSION:
+        # older records used XO's changing deal numbers: start fresh without alerting about everything
+        raw, seen = {}, set()
     first_seen = {i: to_utc(t) or OLD_DT for i, t in raw.items()}
     had_history = bool(first_seen) or bool(seen)
     tracked = []
     for d in from_toronto + to_toronto + from_europe:
-        if d["id"] not in {t["id"] for t in tracked}:
+        if deal_key(d) not in {deal_key(t) for t in tracked}:
             tracked.append(d)
     just_found = []  # first time this computer saw it, on this check (used for the notification)
     for d in tracked:
-        if d["id"] not in first_seen:
-            first_seen[d["id"]] = now_utc if had_history else OLD_DT
+        if deal_key(d) not in first_seen:
+            first_seen[deal_key(d)] = now_utc if had_history else OLD_DT
             if had_history:
                 just_found.append(d)
     if not SITE["on"]:
@@ -977,10 +989,10 @@ def main():
             if mine is None or mine == OLD_DT or (t != OLD_DT and t < mine):
                 first_seen[i] = t
     cutoff = now_utc - dt.timedelta(hours=NEW_HOURS)
-    new_ids = {d["id"] for d in tracked if first_seen.get(d["id"], OLD_DT) >= cutoff}
+    new_ids = {deal_key(d) for d in tracked if first_seen.get(deal_key(d), OLD_DT) >= cutoff}
     # forget deals gone for a long time (keeps the state file small)
     keep_after = now_utc - dt.timedelta(days=60)
-    current = {d["id"] for d in tracked}
+    current = {deal_key(d) for d in tracked}
     first_seen = {i: t.isoformat(timespec="seconds") for i, t in first_seen.items()
                   if i in current or t >= keep_after}
 
@@ -1013,9 +1025,9 @@ def main():
                 last_email = today.isoformat()
 
     # Caribbean notification: once a day, plus whenever a new one appears (checks run every few hours).
-    carib_ids = sorted(d["id"] for d in to_caribbean)
+    carib_ids = sorted(deal_key(d) for d in to_caribbean)
     notified = set(state.get("carib_notified_ids", [])) if state.get("carib_notify_date") == today.isoformat() else set()
-    carib_new = [d for d in to_caribbean if d["id"] not in notified]
+    carib_new = [d for d in to_caribbean if deal_key(d) not in notified]
 
     STATE_FILE.write_text(json.dumps({
         "last_check": now.isoformat(timespec="seconds"),
@@ -1025,6 +1037,7 @@ def main():
         "fx": {"rates": RATES, "date": rates_date.replace(" (cached)", "")},
         "seen_ids": sorted(seen | current),
         "first_seen": first_seen,
+        "key_version": KEY_VERSION,
         "counts": counts, "errors": errors, "last_good": last_good,
         "toronto": from_toronto, "to_toronto": to_toronto, "toronto_caribbean": to_caribbean, "europe": from_europe,
     }, indent=1))
