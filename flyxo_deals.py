@@ -30,6 +30,7 @@ URL = "https://flyxo.com/flight-deals/"
 CHARTRIGHT_URL = "https://www.chartright.com/empty-legs/"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36"
 REFRESH_HOURS = 3  # how often the Mac job and the website job run
+NEW_HOURS = 24     # how long a newly listed deal stays marked NEW
 CHROME = os.environ.get("CHROME_PATH") or (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" if sys.platform == "darwin" else "google-chrome")
 SITE = {"on": False, "url": ""}  # set by --site (shared web page built in the cloud)
@@ -358,7 +359,21 @@ def price_value(d):
 
 # ---------------------------------------------------------------- outputs
 
+APP_BINARY = Path.home() / "Desktop/Juice Force One.app/Contents/MacOS/JuiceForceOne"
+
+
 def notify(title, message, subtitle=""):
+    """Post a notification as Juice Force One (clicking it opens the app). Falls back to a plain
+    macOS notification if the app is missing or notifications for it aren't allowed."""
+    if APP_BINARY.exists():
+        try:
+            r = subprocess.run([str(APP_BINARY), "--notify", title, subtitle, message],
+                               capture_output=True, timeout=30)
+            if r.returncode == 0:
+                return
+            log("app notification not shown (code {}), using fallback".format(r.returncode))
+        except Exception as e:  # noqa: BLE001
+            log("app notification failed: {!r}, using fallback".format(e))
     subprocess.run([
         "osascript",
         "-e", "on run argv",
@@ -509,8 +524,12 @@ def write_dashboard(groups, new_ids, info):
             '<p class="note">{note}</p><div class="list">{rows}</div></section>'.format(
                 cls=" accent" if accent else "", t=html.escape(title), n=len(deals),
                 note=html.escape(note), rows=card_rows(deals, new_ids)))
+        fresh = title.startswith("New in")
         stats.append('<div class="stat{cls}"><b>{n}</b><span>{t}</span></div>'.format(
-            cls=" accent" if accent else "", n=len(deals), t=html.escape(title)))
+            cls=" accent" if accent else (" fresh" if fresh else ""), n=len(deals),
+            t=html.escape("New (24 h)" if fresh else title)))
+        if fresh:
+            sections[-1] = sections[-1].replace('<section class="panel"', '<section class="panel fresh"', 1)
     sources = " + ".join("{} {}".format(n, html.escape(src)) for src, n in info["counts"].items())
     # [[iso]] in a warning becomes a <time> the page shows in the viewer's own time zone
     warn = "".join('<p class="warn">{}</p>'.format(re.sub(
@@ -560,7 +579,8 @@ padding:7px 14px;border-radius:10px;background:linear-gradient(180deg,#f0d38c,#d
 .refresh.busy svg{animation:spin .9s linear infinite}.refresh.busy{opacity:.85;cursor:progress}
 @keyframes spin{to{transform:rotate(360deg)}}
 .status{font-size:12px;color:var(--muted);flex:1;min-width:180px;text-align:right}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0 26px}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:14px 0 26px}
+.stat.fresh b{color:var(--new)}.panel.fresh{border-color:rgba(255,159,107,.35)}.panel.fresh .count{background:var(--new)}
 .stat{background:var(--glass);border:1px solid var(--glass-edge);border-radius:16px;padding:14px 16px;
 -webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%)}
 .stat b{display:block;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
@@ -597,7 +617,7 @@ color:var(--muted);border:1px solid rgba(255,255,255,.14)}
 footer{color:var(--faint);font-size:12px;text-align:center;margin-top:30px;line-height:1.7}
 footer a{color:var(--muted)}
 @media (max-width:640px){main{padding:20px 14px 56px}h1{font-size:clamp(26px,8.4vw,38px);letter-spacing:.03em;line-height:1.05}
-.hero-inner{padding:20px}.eyebrow{font-size:10px}.meta{font-size:12px}.stats{grid-template-columns:repeat(2,1fr);gap:10px}
+.hero-inner{padding:20px}.eyebrow{font-size:10px}.meta{font-size:12px}.stats{grid-template-columns:repeat(2,1fr);gap:10px;grid-auto-flow:dense}.stat.fresh{grid-column:span 2}
 .stat{padding:12px}.stat b{font-size:24px}.panel{padding:16px 16px 6px}.hero{aspect-ratio:auto;min-height:340px}.deal{gap:10px}
 .src{display:none}.price{min-width:0}.status{text-align:left;min-width:100%}
 .deal{flex-wrap:wrap;row-gap:2px}.date{flex-basis:100%;width:auto;font-size:12px}.leg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
@@ -894,11 +914,32 @@ def main():
     to_caribbean = [d for d in from_toronto if at(d, "to", "caribbean")]
     from_europe = [d for d in deals if at(d, "from", "europe")]
 
-    seen = set(state.get("seen_ids", []))
-    tracked = from_toronto + to_toronto + from_europe
-    new_ids = {d["id"] for d in tracked if d["id"] not in seen} if seen else set()
-
+    # --- "NEW": a deal stays new for NEW_HOURS after it first appeared (not just for one check).
     now = dt.datetime.now()
+    now_iso = now.isoformat(timespec="seconds")
+    seen = set(state.get("seen_ids", []))
+    first_seen = state.get("first_seen")
+    if first_seen is None:  # upgrade from older versions: everything already seen counts as old
+        first_seen = {i: "2000-01-01T00:00:00" for i in seen}
+    had_history = bool(first_seen) or bool(seen)
+    tracked = []
+    for d in from_toronto + to_toronto + from_europe:
+        if d["id"] not in {t["id"] for t in tracked}:
+            tracked.append(d)
+    just_found = []  # first time ever seen, on this check (used for the notification)
+    for d in tracked:
+        if d["id"] not in first_seen:
+            first_seen[d["id"]] = now_iso if had_history else "2000-01-01T00:00:00"
+            if had_history:
+                just_found.append(d)
+    cutoff = (now - dt.timedelta(hours=NEW_HOURS)).isoformat(timespec="seconds")
+    new_ids = {d["id"] for d in tracked if first_seen.get(d["id"], "") >= cutoff}
+    new_deals = [d for d in tracked if d["id"] in new_ids]
+    # forget deals gone for a long time (keeps the state file small)
+    keep_after = (now - dt.timedelta(days=60)).isoformat(timespec="seconds")
+    current = {d["id"] for d in tracked}
+    first_seen = {i: t for i, t in first_seen.items() if i in current or t >= keep_after}
+
     # Next automatic check: GitHub's schedule runs on the UTC clock, the Mac's on local time.
     ref = dt.datetime.now(dt.timezone.utc) if SITE["on"] else now.astimezone()
     b = ref.replace(minute=0, second=0, microsecond=0)
@@ -907,6 +948,8 @@ def main():
     write_dashboard([
         ("Toronto → Caribbean", every if SITE["on"] else
          "You get a notification (and email, if set up) every day these exist.", to_caribbean, True),
+        ("New in the last {} hours".format(NEW_HOURS),
+         "Toronto and Europe flights that first appeared in the last day - also marked NEW below.", new_deals, False),
         ("Departing Toronto", "All empty legs leaving Toronto.", from_toronto, False),
         ("Arriving in Toronto", "All empty legs flying into Toronto, from anywhere.", to_toronto, False),
         ("Departing Europe", "Empty legs leaving a European city.", from_europe, False),
@@ -938,7 +981,8 @@ def main():
         "carib_notify_date": today.isoformat() if (carib_new or notified) else state.get("carib_notify_date"),
         "carib_notified_ids": sorted(notified | set(carib_ids)) if not args.quiet else sorted(notified),
         "fx": {"rates": RATES, "date": rates_date.replace(" (cached)", "")},
-        "seen_ids": sorted(seen | {d["id"] for d in tracked}),
+        "seen_ids": sorted(seen | current),
+        "first_seen": first_seen,
         "counts": counts, "errors": errors, "last_good": last_good,
         "toronto": from_toronto, "to_toronto": to_toronto, "toronto_caribbean": to_caribbean, "europe": from_europe,
     }, indent=1))
@@ -955,9 +999,12 @@ def main():
             notify("✈️ Toronto → Caribbean empty leg",
                    "{} → {} on {} for {}{}".format(first["from"], first["to"], first["date"], first["price"], more),
                    "{} deal{} available".format(len(to_caribbean), "" if len(to_caribbean) == 1 else "s"))
-        elif new_ids:
-            notify("Juice Force One", "{} new deal{} for Toronto/Europe. Open Juice Force One to see them.".format(
-                len(new_ids), "" if len(new_ids) == 1 else "s"))
+        elif just_found:
+            first = just_found[0]
+            notify("✈️ {} new empty leg{}".format(len(just_found), "" if len(just_found) == 1 else "s"),
+                   "{} → {} on {} for {}{}".format(first["from"], first["to"], fmt_date(first["date"]), first["price"],
+                                                  " (+{} more)".format(len(just_found) - 1) if len(just_found) > 1 else ""),
+                   "Toronto & Europe · click to open Juice Force One")
 
     print("{} | from Toronto: {} | into Toronto: {} | Toronto->Caribbean: {} | Europe: {} | new: {}{}".format(
         ", ".join("{} {}".format(n, s) for s, n in counts.items()), len(from_toronto), len(to_toronto),
