@@ -808,6 +808,46 @@ def log(msg):
         f.write("[{}] {}\n".format(stamp, msg))
 
 
+# ---- "first seen" times for the NEW tag
+SITE_STATE_URL = "https://juiceforceone.github.io/juice-force-one/state.json"
+OLD = "2000-01-01T00:00:00+00:00"            # placeholder: "already known, not new"
+OLD_DT = dt.datetime(2000, 1, 1, tzinfo=dt.timezone.utc)
+
+
+def to_utc(text, naive_zone=None):
+    """ISO time -> aware UTC datetime. Times without a zone are local (or naive_zone if given)."""
+    try:
+        d = dt.datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+    if d.tzinfo is None:
+        if d.year == 2000:
+            return OLD_DT
+        d = d.replace(tzinfo=naive_zone) if naive_zone else d.astimezone()
+    return d.astimezone(dt.timezone.utc)
+
+
+def fetch_site_first_seen():
+    """The website's record of when each flight first appeared (empty if unreachable)."""
+    try:
+        from zoneinfo import ZoneInfo
+        toronto = ZoneInfo("America/Toronto")  # older website records were written in Toronto time
+    except Exception:  # noqa: BLE001
+        toronto = None
+    try:
+        req = urllib.request.Request(SITE_STATE_URL + "?t=" + str(int(time.time())), headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = json.load(r).get("first_seen", {})
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {}
+    for i, t in data.items():
+        u = to_utc(t, toronto)
+        if u:
+            out[i] = u
+    return out
+
+
 # ---------------------------------------------------------------- main
 
 def main():
@@ -911,29 +951,38 @@ def main():
     from_europe = [d for d in deals if at(d, "from", "europe")]
 
     # --- "NEW": a deal stays new for NEW_HOURS after it first appeared (not just for one check).
+    # Times are kept in UTC. The Mac app also reads the website's record so both tag the same flights.
     now = dt.datetime.now()
-    now_iso = now.isoformat(timespec="seconds")
+    now_utc = dt.datetime.now(dt.timezone.utc)
     seen = set(state.get("seen_ids", []))
-    first_seen = state.get("first_seen")
-    if first_seen is None:  # upgrade from older versions: everything already seen counts as old
-        first_seen = {i: "2000-01-01T00:00:00" for i in seen}
+    raw = state.get("first_seen")
+    if raw is None:  # upgrade from older versions: everything already seen counts as old
+        raw = {i: OLD for i in seen}
+    first_seen = {i: to_utc(t) or OLD_DT for i, t in raw.items()}
     had_history = bool(first_seen) or bool(seen)
     tracked = []
     for d in from_toronto + to_toronto + from_europe:
         if d["id"] not in {t["id"] for t in tracked}:
             tracked.append(d)
-    just_found = []  # first time ever seen, on this check (used for the notification)
+    just_found = []  # first time this computer saw it, on this check (used for the notification)
     for d in tracked:
         if d["id"] not in first_seen:
-            first_seen[d["id"]] = now_iso if had_history else "2000-01-01T00:00:00"
+            first_seen[d["id"]] = now_utc if had_history else OLD_DT
             if had_history:
                 just_found.append(d)
-    cutoff = (now - dt.timedelta(hours=NEW_HOURS)).isoformat(timespec="seconds")
-    new_ids = {d["id"] for d in tracked if first_seen.get(d["id"], "") >= cutoff}
+    if not SITE["on"]:
+        for i, t in fetch_site_first_seen().items():
+            mine = first_seen.get(i)
+            # use the website's time when ours is unknown/placeholder, otherwise the earlier of the two
+            if mine is None or mine == OLD_DT or (t != OLD_DT and t < mine):
+                first_seen[i] = t
+    cutoff = now_utc - dt.timedelta(hours=NEW_HOURS)
+    new_ids = {d["id"] for d in tracked if first_seen.get(d["id"], OLD_DT) >= cutoff}
     # forget deals gone for a long time (keeps the state file small)
-    keep_after = (now - dt.timedelta(days=60)).isoformat(timespec="seconds")
+    keep_after = now_utc - dt.timedelta(days=60)
     current = {d["id"] for d in tracked}
-    first_seen = {i: t for i, t in first_seen.items() if i in current or t >= keep_after}
+    first_seen = {i: t.isoformat(timespec="seconds") for i, t in first_seen.items()
+                  if i in current or t >= keep_after}
 
     # Next automatic check: GitHub's schedule runs on the UTC clock, the Mac's on local time.
     ref = dt.datetime.now(dt.timezone.utc) if SITE["on"] else now.astimezone()
