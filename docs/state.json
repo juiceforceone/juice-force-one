@@ -1,5 +1,5 @@
 {
- "last_check": "2026-12-01T08:45:13",
+ "last_check": "2026-12-01T08:49:01",
  "last_email_date": null,
  "carib_notify_date": "2026-12-01",
  "carib_notified_ids": [],
@@ -424,92 +424,14 @@
   "1443497": "2026-12-01T13:45:13+00:00"
  },
  "counts": {
-  "XO": 150,
+  "XO": 137,
   "Chartright": 73
  },
  "errors": [],
  "last_good": {
   "XO": {
-   "at": "2026-12-01T08:45:11",
+   "at": "2026-12-01T08:48:59",
    "deals": [
-    {
-     "source": "XO",
-     "amount": 4330,
-     "currency": "USD",
-     "id": "1442754",
-     "url": "https://flyxo.com/deals/1442754/",
-     "weekday": "Wednesday",
-     "date": "2026-12-02",
-     "from": "San Francisco",
-     "to": "Los Angeles",
-     "price": "$4,330",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 4330,
-     "currency": "USD",
-     "id": "1443011",
-     "url": "https://flyxo.com/deals/1443011/",
-     "weekday": "Thursday",
-     "date": "2026-12-03",
-     "from": "Los Angeles",
-     "to": "San Francisco",
-     "price": "$4,330",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 6000,
-     "currency": "USD",
-     "id": "1443025",
-     "url": "https://flyxo.com/deals/1443025/",
-     "weekday": "Tuesday",
-     "date": "2026-12-01",
-     "from": "Las Vegas",
-     "to": "San Francisco",
-     "price": "$6,000",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 7000,
-     "currency": "USD",
-     "id": "1442374",
-     "url": "https://flyxo.com/deals/1442374/",
-     "weekday": "Tuesday",
-     "date": "2026-12-01",
-     "from": "San Francisco",
-     "to": "Jackson Hole",
-     "price": "$7,000",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 10000,
-     "currency": "USD",
-     "id": "1443486",
-     "url": "https://flyxo.com/deals/1443486/",
-     "weekday": "Wednesday",
-     "date": "2026-12-02",
-     "from": "Calgary",
-     "to": "San Francisco",
-     "price": "$10,000",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 62420,
-     "currency": "USD",
-     "id": "1443471",
-     "url": "https://flyxo.com/deals/1443471/",
-     "weekday": "Friday",
-     "date": "2026-12-04",
-     "from": "Tokyo",
-     "to": "San Francisco",
-     "price": "$62,420",
-     "type": "Empty leg"
-    },
     {
      "source": "XO",
      "amount": 3000,
@@ -696,19 +618,6 @@
      "source": "XO",
      "amount": 4000,
      "currency": "USD",
-     "id": "1443057",
-     "url": "https://flyxo.com/deals/1443057/",
-     "weekday": "Wednesday",
-     "date": "2026-12-02",
-     "from": "New York",
-     "to": "Boston",
-     "price": "$4,000",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 4000,
-     "currency": "USD",
      "id": "1443068",
      "url": "https://flyxo.com/deals/1443068/",
      "weekday": "Friday",
@@ -871,6 +780,32 @@
      "date": "2026-12-02",
      "from": "Melbourne, FL",
      "to": "South Florida",
+     "price": "$4,330",
+     "type": "Empty leg"
+    },
+    {
+     "source": "XO",
+     "amount": 4330,
+     "currency": "USD",
+     "id": "1442754",
+     "url": "https://flyxo.com/deals/1442754/",
+     "weekday": "Wednesday",
+     "date": "2026-12-02",
+     "from": "San Francisco",
+     "to": "Los Angeles",
+     "price": "$4,330",
+     "type": "Empty leg"
+    },
+    {
+     "source": "XO",
+     "amount": 4330,
+     "currency": "USD",
+     "id": "1443011",
+     "url": "https://flyxo.com/deals/1443011/",
+     "weekday": "Thursday",
+     "date": "2026-12-03",
+     "from": "Los Angeles",
+     "to": "San Francisco",
      "price": "$4,330",
      "type": "Empty leg"
     },
@@ -1201,6 +1136,19 @@
     },
     {
      "source": "XO",
+     "amount": 6000,
+     "currency": "USD",
+     "id": "1443025",
+     "url": "https://flyxo.com/deals/1443025/",
+     "weekday": "Tuesday",
+     "date": "2026-12-01",
+     "from": "Las Vegas",
+     "to": "San Francisco",
+     "price": "$6,000",
+     "type": "Empty leg"
+    },
+    {
+     "source": "XO",
      "amount": 6250,
      "currency": "USD",
      "id": "1439146",
@@ -1266,19 +1214,6 @@
     },
     {
      "source": "XO",
-     "amount": 6670,
-     "currency": "USD",
-     "id": "1443443",
-     "url": "https://flyxo.com/deals/1443443/",
-     "weekday": "Thursday",
-     "date": "2026-12-03",
-     "from": "Athens",
-     "to": "Istanbul",
-     "price": "$6,670",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
      "amount": 6750,
      "currency": "USD",
      "id": "1442735",
@@ -1313,6 +1248,19 @@
      "date": "2026-12-07",
      "from": "Dubai",
      "to": "Dubai",
+     "price": "$7,000",
+     "type": "Empty leg"
+    },
+    {
+     "source": "XO",
+     "amount": 7000,
+     "currency": "USD",
+     "id": "1442374",
+     "url": "https://flyxo.com/deals/1442374/",
+     "weekday": "Tuesday",
+     "date": "2026-12-01",
+     "from": "San Francisco",
+     "to": "Jackson Hole",
      "price": "$7,000",
      "type": "Empty leg"
     },
@@ -1372,19 +1320,6 @@
      "source": "XO",
      "amount": 7000,
      "currency": "USD",
-     "id": "1443453",
-     "url": "https://flyxo.com/deals/1443453/",
-     "weekday": "Wednesday",
-     "date": "2026-12-02",
-     "from": "South Florida",
-     "to": "South Florida",
-     "price": "$7,000",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 7000,
-     "currency": "USD",
      "id": "1443460",
      "url": "https://flyxo.com/deals/1443460/",
      "weekday": "Tuesday",
@@ -1392,19 +1327,6 @@
      "from": "Milan",
      "to": "St Moritz",
      "price": "$7,000",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 7080,
-     "currency": "USD",
-     "id": "1441671",
-     "url": "https://flyxo.com/deals/1441671/",
-     "weekday": "Tuesday",
-     "date": "2026-12-01",
-     "from": "Greenville",
-     "to": "Tampa Bay Area",
-     "price": "$7,080",
      "type": "Empty leg"
     },
     {
@@ -1431,19 +1353,6 @@
      "from": "PADERBORN",
      "to": "London",
      "price": "$7,080",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 7330,
-     "currency": "USD",
-     "id": "1443055",
-     "url": "https://flyxo.com/deals/1443055/",
-     "weekday": "Wednesday",
-     "date": "2026-12-02",
-     "from": "Chicago",
-     "to": "Atlanta",
-     "price": "$7,330",
      "type": "Empty leg"
     },
     {
@@ -1617,19 +1526,6 @@
     },
     {
      "source": "XO",
-     "amount": 9330,
-     "currency": "USD",
-     "id": "1443457",
-     "url": "https://flyxo.com/deals/1443457/",
-     "weekday": "Thursday",
-     "date": "2026-12-03",
-     "from": "Boston",
-     "to": "Washington DC",
-     "price": "$9,330",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
      "amount": 9580,
      "currency": "USD",
      "id": "1442957",
@@ -1684,19 +1580,6 @@
      "source": "XO",
      "amount": 10000,
      "currency": "USD",
-     "id": "1442990",
-     "url": "https://flyxo.com/deals/1442990/",
-     "weekday": "Tuesday",
-     "date": "2026-12-01",
-     "from": "Bermuda",
-     "to": "New York",
-     "price": "$10,000",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 10000,
-     "currency": "USD",
      "id": "1443003",
      "url": "https://flyxo.com/deals/1443003/",
      "weekday": "Saturday",
@@ -1716,6 +1599,19 @@
      "date": "2026-12-07",
      "from": "Dubai",
      "to": "Dubai",
+     "price": "$10,000",
+     "type": "Empty leg"
+    },
+    {
+     "source": "XO",
+     "amount": 10000,
+     "currency": "USD",
+     "id": "1443486",
+     "url": "https://flyxo.com/deals/1443486/",
+     "weekday": "Wednesday",
+     "date": "2026-12-02",
+     "from": "Calgary",
+     "to": "San Francisco",
      "price": "$10,000",
      "type": "Empty leg"
     },
@@ -1918,19 +1814,6 @@
      "source": "XO",
      "amount": 14580,
      "currency": "USD",
-     "id": "1442983",
-     "url": "https://flyxo.com/deals/1442983/",
-     "weekday": "Thursday",
-     "date": "2026-12-03",
-     "from": "South Florida",
-     "to": "Nashville",
-     "price": "$14,580",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 14580,
-     "currency": "USD",
      "id": "1443401",
      "url": "https://flyxo.com/deals/1443401/",
      "weekday": "Tuesday",
@@ -1968,19 +1851,6 @@
     },
     {
      "source": "XO",
-     "amount": 15330,
-     "currency": "USD",
-     "id": "1443254",
-     "url": "https://flyxo.com/deals/1443254/",
-     "weekday": "Saturday",
-     "date": "2026-12-05",
-     "from": "New York",
-     "to": "Sint Maarten",
-     "price": "$15,330",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
      "amount": 15420,
      "currency": "USD",
      "id": "1442845",
@@ -1990,19 +1860,6 @@
      "from": "Sint Maarten",
      "to": "South Florida",
      "price": "$15,420",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 15670,
-     "currency": "USD",
-     "id": "1443292",
-     "url": "https://flyxo.com/deals/1443292/",
-     "weekday": "Tuesday",
-     "date": "2026-12-08",
-     "from": "Tokyo",
-     "to": "Taipei",
-     "price": "$15,670",
      "type": "Empty leg"
     },
     {
@@ -2029,32 +1886,6 @@
      "from": "South Florida",
      "to": "Puerto Rico",
      "price": "$16,920",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 17500,
-     "currency": "USD",
-     "id": "1442978",
-     "url": "https://flyxo.com/deals/1442978/",
-     "weekday": "Tuesday",
-     "date": "2026-12-01",
-     "from": "Los Angeles",
-     "to": "Vancouver",
-     "price": "$17,500",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 17500,
-     "currency": "USD",
-     "id": "1442979",
-     "url": "https://flyxo.com/deals/1442979/",
-     "weekday": "Saturday",
-     "date": "2026-12-05",
-     "from": "Nassau",
-     "to": "Sint Maarten",
-     "price": "$17,500",
      "type": "Empty leg"
     },
     {
@@ -2146,19 +1977,6 @@
      "from": "Buraidah",
      "to": "Cyprus",
      "price": "$19,250",
-     "type": "Empty leg"
-    },
-    {
-     "source": "XO",
-     "amount": 20000,
-     "currency": "USD",
-     "id": "1443464",
-     "url": "https://flyxo.com/deals/1443464/",
-     "weekday": "Sunday",
-     "date": "2026-12-06",
-     "from": "ROVANIEMI",
-     "to": "London",
-     "price": "$20,000",
      "type": "Empty leg"
     },
     {
@@ -2371,6 +2189,19 @@
     },
     {
      "source": "XO",
+     "amount": 62420,
+     "currency": "USD",
+     "id": "1443471",
+     "url": "https://flyxo.com/deals/1443471/",
+     "weekday": "Friday",
+     "date": "2026-12-04",
+     "from": "Tokyo",
+     "to": "San Francisco",
+     "price": "$62,420",
+     "type": "Empty leg"
+    },
+    {
+     "source": "XO",
      "amount": 93330,
      "currency": "USD",
      "id": "1443031",
@@ -2385,7 +2216,7 @@
    ]
   },
   "Chartright": {
-   "at": "2026-12-01T08:45:12",
+   "at": "2026-12-01T08:49:00",
    "deals": [
     {
      "source": "Chartright",
@@ -4511,19 +4342,6 @@
   },
   {
    "source": "XO",
-   "amount": 6670,
-   "currency": "USD",
-   "id": "1443443",
-   "url": "https://flyxo.com/deals/1443443/",
-   "weekday": "Thursday",
-   "date": "2026-12-03",
-   "from": "Athens",
-   "to": "Istanbul",
-   "price": "$6,670",
-   "type": "Empty leg"
-  },
-  {
-   "source": "XO",
    "amount": 6750,
    "currency": "USD",
    "id": "1442735",
@@ -4767,19 +4585,6 @@
    "from": "Munich",
    "to": "London",
    "price": "$12,830",
-   "type": "Empty leg"
-  },
-  {
-   "source": "XO",
-   "amount": 20000,
-   "currency": "USD",
-   "id": "1443464",
-   "url": "https://flyxo.com/deals/1443464/",
-   "weekday": "Sunday",
-   "date": "2026-12-06",
-   "from": "ROVANIEMI",
-   "to": "London",
-   "price": "$20,000",
    "type": "Empty leg"
   },
   {
