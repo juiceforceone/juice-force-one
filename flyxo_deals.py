@@ -359,21 +359,22 @@ def price_value(d):
 
 # ---------------------------------------------------------------- outputs
 
-APP_BINARY = Path.home() / "Desktop/Juice Force One.app/Contents/MacOS/JuiceForceOne"
+ALERTS_APP = DATA_DIR / "Juice Force One Alerts.app"
 
 
 def notify(title, message, subtitle=""):
-    """Post a notification as Juice Force One (clicking it opens the app). Falls back to a plain
-    macOS notification if the app is missing or notifications for it aren't allowed."""
-    if APP_BINARY.exists():
+    """Post a notification through the "Juice Force One Alerts" helper so it shows as Juice Force One
+    and a click opens the app. Falls back to a plain macOS notification if the helper is missing."""
+    if ALERTS_APP.exists():
         try:
-            r = subprocess.run([str(APP_BINARY), "--notify", title, subtitle, message],
-                               capture_output=True, timeout=30)
+            clean = [re.sub(r"\s+", " ", x).strip() for x in (title, subtitle, message)]
+            (DATA_DIR / "pending-notification.txt").write_text("\n".join(clean), encoding="utf-8")
+            r = subprocess.run(["open", "-g", "-j", str(ALERTS_APP)], capture_output=True, timeout=30)
             if r.returncode == 0:
                 return
-            log("app notification not shown (code {}), using fallback".format(r.returncode))
+            log("alerts helper didn't start (code {}), using fallback".format(r.returncode))
         except Exception as e:  # noqa: BLE001
-            log("app notification failed: {!r}, using fallback".format(e))
+            log("alerts helper failed: {!r}, using fallback".format(e))
     subprocess.run([
         "osascript",
         "-e", "on run argv",
@@ -524,12 +525,8 @@ def write_dashboard(groups, new_ids, info):
             '<p class="note">{note}</p><div class="list">{rows}</div></section>'.format(
                 cls=" accent" if accent else "", t=html.escape(title), n=len(deals),
                 note=html.escape(note), rows=card_rows(deals, new_ids)))
-        fresh = title.startswith("New in")
         stats.append('<div class="stat{cls}"><b>{n}</b><span>{t}</span></div>'.format(
-            cls=" accent" if accent else (" fresh" if fresh else ""), n=len(deals),
-            t=html.escape("New (24 h)" if fresh else title)))
-        if fresh:
-            sections[-1] = sections[-1].replace('<section class="panel"', '<section class="panel fresh"', 1)
+            cls=" accent" if accent else "", n=len(deals), t=html.escape(title)))
     sources = " + ".join("{} {}".format(n, html.escape(src)) for src, n in info["counts"].items())
     # [[iso]] in a warning becomes a <time> the page shows in the viewer's own time zone
     warn = "".join('<p class="warn">{}</p>'.format(re.sub(
@@ -579,8 +576,7 @@ padding:7px 14px;border-radius:10px;background:linear-gradient(180deg,#f0d38c,#d
 .refresh.busy svg{animation:spin .9s linear infinite}.refresh.busy{opacity:.85;cursor:progress}
 @keyframes spin{to{transform:rotate(360deg)}}
 .status{font-size:12px;color:var(--muted);flex:1;min-width:180px;text-align:right}
-.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:14px 0 26px}
-.stat.fresh b{color:var(--new)}.panel.fresh{border-color:rgba(255,159,107,.35)}.panel.fresh .count{background:var(--new)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0 26px}
 .stat{background:var(--glass);border:1px solid var(--glass-edge);border-radius:16px;padding:14px 16px;
 -webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%)}
 .stat b{display:block;font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
@@ -617,7 +613,7 @@ color:var(--muted);border:1px solid rgba(255,255,255,.14)}
 footer{color:var(--faint);font-size:12px;text-align:center;margin-top:30px;line-height:1.7}
 footer a{color:var(--muted)}
 @media (max-width:640px){main{padding:20px 14px 56px}h1{font-size:clamp(26px,8.4vw,38px);letter-spacing:.03em;line-height:1.05}
-.hero-inner{padding:20px}.eyebrow{font-size:10px}.meta{font-size:12px}.stats{grid-template-columns:repeat(2,1fr);gap:10px;grid-auto-flow:dense}.stat.fresh{grid-column:span 2}
+.hero-inner{padding:20px}.eyebrow{font-size:10px}.meta{font-size:12px}.stats{grid-template-columns:repeat(2,1fr);gap:10px}
 .stat{padding:12px}.stat b{font-size:24px}.panel{padding:16px 16px 6px}.hero{aspect-ratio:auto;min-height:340px}.deal{gap:10px}
 .src{display:none}.price{min-width:0}.status{text-align:left;min-width:100%}
 .deal{flex-wrap:wrap;row-gap:2px}.date{flex-basis:100%;width:auto;font-size:12px}.leg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
@@ -934,7 +930,6 @@ def main():
                 just_found.append(d)
     cutoff = (now - dt.timedelta(hours=NEW_HOURS)).isoformat(timespec="seconds")
     new_ids = {d["id"] for d in tracked if first_seen.get(d["id"], "") >= cutoff}
-    new_deals = [d for d in tracked if d["id"] in new_ids]
     # forget deals gone for a long time (keeps the state file small)
     keep_after = (now - dt.timedelta(days=60)).isoformat(timespec="seconds")
     current = {d["id"] for d in tracked}
@@ -948,8 +943,6 @@ def main():
     write_dashboard([
         ("Toronto → Caribbean", every if SITE["on"] else
          "You get a notification (and email, if set up) every day these exist.", to_caribbean, True),
-        ("New in the last {} hours".format(NEW_HOURS),
-         "Toronto and Europe flights that first appeared in the last day - also marked NEW below.", new_deals, False),
         ("Departing Toronto", "All empty legs leaving Toronto.", from_toronto, False),
         ("Arriving in Toronto", "All empty legs flying into Toronto, from anywhere.", to_toronto, False),
         ("Departing Europe", "Empty legs leaving a European city.", from_europe, False),
