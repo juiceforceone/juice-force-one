@@ -4,7 +4,7 @@ Juice Force One - private jet empty leg deals tracker.
 
 - Loads https://flyxo.com/flight-deals/ in headless Google Chrome (the deals are
   rendered by JavaScript, so a plain download would see nothing).
-- Downloads https://www.chartright.com/empty-legs/ (plain HTML).
+- Downloads https://www.chartright.com/empty-legs/ and https://www.aslgroup.eu/en/empty-legs (plain HTML).
 - Keeps empty legs departing Toronto, arriving in Toronto, or departing a European city.
 - Sends a macOS notification whenever there are Toronto -> Caribbean empty legs.
 - Writes a dashboard page (deals.html) and opens it with --open.
@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
@@ -136,7 +137,8 @@ HIGHLIGHT_ICAO = TORONTO_ICAO | {"EHAM"}
 EUROPE_ICAO_PREFIXES = (
     "EB", "ED", "EE", "EF", "EG", "EH", "EI", "EK", "EL", "EN", "EP", "ES", "ET", "EV", "EY", "BI",
     "LA", "LB", "LC", "LD", "LE", "LF", "LG", "LH", "LI", "LJ", "LK", "LM", "LN", "LO", "LP", "LQ",
-    "LR", "LS", "LU", "LW", "LX", "LY", "LZ", "UK", "UM")
+    "LR", "LS", "LU", "LW", "LX", "LY", "LZ", "UK", "UM",
+    "GC")  # GC = Canary Islands (Spain)
 EUROPE_TURKEY_ICAO = {"LTBA", "LTFM", "LTFJ"}  # Istanbul airports only
 CARIBBEAN_ICAO_PREFIXES = (
     "MY", "MB", "MW", "MK", "MD", "MU", "MT", "TJ", "TN", "TF", "TQ", "TA", "TK", "TL", "TV", "TG",
@@ -286,6 +288,73 @@ def describe_page(page):
                          "quick-quotes", "empty-legs", "no results", "no empty legs") if w in page.lower()]
     return "{} bytes, title {!r}, contains {}".format(
         len(page), html.unescape(title.group(1)).strip()[:80] if title else None, flags or "nothing notable")
+
+
+ASL_URL = "https://www.aslgroup.eu/en/empty-legs"
+
+
+def parse_asl(page):
+    """ASL Group (Belgium) lists flights as <article class="plane"> cards: aircraft, 'City(ICAO) -> City(ICAO)',
+    date (DD-MM-YYYY), departure time and seats. ASL shows no prices ("Contact us")."""
+    deals = []
+    for block in page.split('<article class="plane">')[1:]:
+        block = block.split("</article>")[0]
+
+        def g(pat):
+            m = re.search(pat, block, re.S)
+            return re.sub(r"\s+", " ", html.unescape(m.group(1))).strip() if m else ""
+        head = g(r'class="leading-headline plane-headline">(.*?)</div>')
+        head = re.sub(r"(\s*->\s*)+", " -> ", re.sub(r"<[^>]+>", " -> ", head))
+        m = re.match(r"\s*(.+?)\s*\(([A-Z0-9]{4})\)\s*->\s*(.+?)\s*\(([A-Z0-9]{4})\)", head)
+        specs = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", x)).strip()
+                 for x in re.findall(r'<li class="plane-spec-item[^"]*">(.*?)</li>', block, re.S)]
+        date = next((x for x in specs if re.fullmatch(r"\d{2}-\d{2}-\d{4}", x)), "")
+        if not m or not date:
+            continue
+        try:
+            iso = dt.datetime.strptime(date, "%d-%m-%Y").date().isoformat()
+        except ValueError:
+            continue
+        seats = next((re.search(r"\d+", x).group(0) for x in specs if "passenger" in x.lower() and re.search(r"\d+", x)), "")
+        dep = next((x for x in specs if re.fullmatch(r"\d{1,2}:\d{2}", x)), "")
+        link = g(r'href="(https://www\.aslgroup\.eu/[^"]*/request/[^"]*)"')
+        rid = re.search(r"/request/(\d+)", link)
+        deals.append({
+            "source": "ASL",
+            "id": "asl-" + (rid.group(1) if rid else "{}-{}-{}".format(iso, m.group(2), m.group(4))),
+            "url": link or ASL_URL,
+            "date": iso, "time": dep,
+            "from": m.group(1).strip(), "from_code": m.group(2),
+            "to": m.group(3).strip(), "to_code": m.group(4),
+            "price": "Price on request", "amount": 0, "currency": "EUR",
+            "aircraft": g(r'<span class="plane-name">([^<]*)</span>'), "category": "",
+            "seats": seats, "type": "Empty leg",
+        })
+    return deals
+
+
+def asl_deals():
+    """ASL spreads its list over a few pages (/en/empty-legs, /en/empty-legs/2, ...)."""
+    deals, seen = [], set()
+    for n in range(1, 11):
+        url = ASL_URL if n == 1 else "{}/{}".format(ASL_URL, n)
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en"})
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                page = r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            if n > 1 and e.code == 404:
+                break
+            raise
+        got = [d for d in parse_asl(page) if d["id"] not in seen]
+        if not got:
+            if n == 1:
+                raise RuntimeError("no deals in page: " + describe_page(page))
+            break
+        seen.update(d["id"] for d in got)
+        deals += got
+        time.sleep(1)  # be gentle between pages
+    return deals
 
 
 def chartright_deals():
@@ -501,6 +570,7 @@ def card_rows(deals, new_ids):
 
         hl = at(d, "from", "highlight") or at(d, "to", "highlight")
         extra = " · ".join(x for x in (d.get("aircraft", ""), d.get("category", ""),
+                                       ("departs " + d["time"]) if d.get("time") else "",
                                        (d["seats"] + " seats") if d.get("seats") else "") if x)
         sub = '<span class="sub">{}</span>'.format(html.escape(extra)) if extra else ""
         rows.append(
@@ -604,6 +674,8 @@ color:inherit;text-decoration:none;border-radius:10px;transition:background .15s
 .src{flex:none;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:6px;
 color:var(--muted);border:1px solid rgba(255,255,255,.14)}
 .src-chartright{color:#9fd3ff;border-color:rgba(159,211,255,.35)}
+.src-asl{color:#ffb4b4;border-color:rgba(255,140,140,.4)}
+.price[data-amt="0"]{font-weight:500;color:var(--muted);font-size:13px}
 .price{flex:none;min-width:96px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .price.conv:before{content:"≈ ";color:var(--faint);font-weight:500}
 .new{font-size:10px;font-weight:800;color:#1a0d05;background:var(--new);border-radius:6px;padding:2px 6px;letter-spacing:.08em}
@@ -635,8 +707,9 @@ footer a{color:var(--muted)}
 <div class="stats">@@STATS@@</div>
 @@WARN@@
 @@SECTIONS@@
-<footer>@@SOURCES@@ deals from <a href="https://flyxo.com/flight-deals/">flyxo.com</a> and
-<a href="https://www.chartright.com/empty-legs/">chartright.com</a> · checked automatically every @@HOURS@@ hours@@FOOTNOTE@@<br>
+<footer>@@SOURCES@@ deals from <a href="https://flyxo.com/flight-deals/">flyxo.com</a>,
+<a href="https://www.chartright.com/empty-legs/">chartright.com</a> and
+<a href="https://www.aslgroup.eu/en/empty-legs">aslgroup.eu</a> · checked automatically every @@HOURS@@ hours@@FOOTNOTE@@<br>
 Converted prices (≈) use European Central Bank rates from @@RATESDATE@@.</footer>
 </div>
 </main>
@@ -746,7 +819,7 @@ Converted prices (≈) use European Central Bank rates from @@RATESDATE@@.</foot
   function busy(on) { btn.classList.toggle("busy", on); btn.querySelector("span").textContent = on ? "Checking…" : "Refresh"; }
   function reload(quiet) {
     // In the Mac app: re-check both sites right now (the app reloads this page when done).
-    if (native) { busy(true); statusEl.textContent = "Checking flyxo.com and chartright.com…"; native.postMessage("refresh"); return; }
+    if (native) { busy(true); statusEl.textContent = "Checking flyxo.com, chartright.com and aslgroup.eu…"; native.postMessage("refresh"); return; }
     // On the website: pull in the newest published check (the site re-checks every few hours).
     if (!quiet) { busy(true); statusEl.textContent = "Looking for newer deals…"; }
     var before = content.dataset.checked;
@@ -822,7 +895,13 @@ def deal_key(d):
     deal number when it re-posts it, so XO flights are identified by date + route instead."""
     if d.get("source") == "Chartright":
         return d["id"]
+    if d.get("source") == "ASL":
+        return "asl:{}:{}:{}:{}".format(d["date"], d.get("from_code", ""), d.get("to_code", ""), d.get("time", ""))
     return "xo:{}:{}:{}".format(d["date"], norm(d["from"]), norm(d["to"]))
+
+
+def key_source(key):
+    return "Chartright" if key.startswith("cr-") else ("ASL" if key.startswith("asl:") else "XO")
 
 
 def to_utc(text, naive_zone=None):
@@ -911,7 +990,8 @@ def main():
     deals, warnings, counts, errors = [], [], {}, []
     last_good = state.get("last_good", {})
     for name, fetch in (("XO", lambda: parse_deals(render_page(), today)),
-                        ("Chartright", chartright_deals)):
+                        ("Chartright", chartright_deals),
+                        ("ASL", asl_deals)):
         got, err = [], ""
         for attempt in range(2):
             try:
@@ -977,10 +1057,13 @@ def main():
         if deal_key(d) not in {deal_key(t) for t in tracked}:
             tracked.append(d)
     just_found = []  # first time this computer saw it, on this check (used for the notification)
+    known_sources = {key_source(k) for k in first_seen}
     for d in tracked:
         if deal_key(d) not in first_seen:
-            first_seen[deal_key(d)] = now_utc if had_history else OLD_DT
-            if had_history:
+            # flights already listed when a source is first added are not "new"
+            fresh = had_history and d.get("source", "XO") in known_sources
+            first_seen[deal_key(d)] = now_utc if fresh else OLD_DT
+            if fresh:
                 just_found.append(d)
     if not SITE["on"]:
         for i, t in fetch_site_first_seen().items():
