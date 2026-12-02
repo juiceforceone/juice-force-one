@@ -421,6 +421,11 @@ def usd(d):
     return d.get("amount", 0) / RATES.get(d.get("currency", "USD"), 1.0)
 
 
+def price_phrase(d):
+    """'for $19,400 CAD', or '(price on request)' when the operator shows no price (ASL)."""
+    return "for " + d["price"] if d.get("amount") else "(price on request)"
+
+
 def price_value(d):
     v = usd(d)
     return v if v else 10**9
@@ -1135,12 +1140,12 @@ def main():
             first = carib_new[0]
             more = " (+{} more)".format(len(to_caribbean) - 1) if len(to_caribbean) > 1 else ""
             notify("✈️ Toronto → Caribbean empty leg",
-                   "{} → {} on {} for {}{}".format(first["from"], first["to"], first["date"], first["price"], more),
+                   "{} → {} on {} {}{}".format(first["from"], first["to"], fmt_date(first["date"]), price_phrase(first), more),
                    "{} deal{} available".format(len(to_caribbean), "" if len(to_caribbean) == 1 else "s"))
         elif just_found:
             first = just_found[0]
             notify("✈️ {} new empty leg{}".format(len(just_found), "" if len(just_found) == 1 else "s"),
-                   "{} → {} on {} for {}{}".format(first["from"], first["to"], fmt_date(first["date"]), first["price"],
+                   "{} → {} on {} {}{}".format(first["from"], first["to"], fmt_date(first["date"]), price_phrase(first),
                                                   " (+{} more)".format(len(just_found) - 1) if len(just_found) > 1 else ""),
                    "Toronto & Europe · click to open Juice Force One")
 
