@@ -4,7 +4,7 @@ Juice Force One - private jet empty leg deals tracker.
 
 - Loads https://flyxo.com/flight-deals/ in headless Google Chrome (the deals are
   rendered by JavaScript, so a plain download would see nothing).
-- Downloads https://www.chartright.com/empty-legs/ and https://www.aslgroup.eu/en/empty-legs (plain HTML).
+- Downloads chartright.com, aslgroup.eu and globeair.com empty-leg pages (plain HTML).
 - Keeps empty legs departing Toronto, arriving in Toronto, or departing a European city.
 - Sends a macOS notification whenever there are Toronto -> Caribbean empty legs.
 - Writes a dashboard page (deals.html) and opens it with --open.
@@ -102,7 +102,9 @@ CARIBBEAN = {
 
 
 def norm(city):
-    c = city.strip().lower()
+    import unicodedata
+    c = unicodedata.normalize("NFKD", city).encode("ascii", "ignore").decode("ascii")  # Zürich -> zurich
+    c = c.strip().lower()
     c = re.sub(r"\s+", " ", c)
     return c
 
@@ -148,6 +150,10 @@ CARIBBEAN_ICAO_PREFIXES = (
 def at(d, side, kind):
     """Is the deal's departure ('from') or arrival ('to') in Toronto/Europe/Caribbean/highlight?"""
     city, code = d[side], d.get(side + "_code", "").upper()
+    if kind == "europe" and d.get("region") == "europe":
+        return True  # operator flies only within Europe (GlobeAir)
+    if d.get("region") == "europe" and kind in ("toronto", "caribbean"):
+        return False
     if kind == "toronto":
         return code in TORONTO_ICAO if code else in_region(city, TORONTO)
     if kind == "europe":
@@ -354,6 +360,59 @@ def asl_deals():
         seen.update(d["id"] for d in got)
         deals += got
         time.sleep(1)  # be gentle between pages
+    return deals
+
+
+GLOBEAIR_URL = "https://www.globeair.com/empty-leg-flights"
+
+
+def parse_globeair(page):
+    """GlobeAir (Austria, Citation Mustangs, up to 4 passengers) lists 'City (IATA) -> City (IATA)', date,
+    times, the normal price and the empty-leg price ('Book for EUR 1,390')."""
+    deals = []
+    for cap, data in re.findall(r'<h3 class="caption">(.*?)</h3>.*?<p\s+class="flightdata">(.*?)</p>', page, re.S):
+        lm = re.search(r'href="(https://fly\.globeair\.com/el/[^"]+)"', data)
+        link = lm.group(1) if lm else ""
+        cap = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", cap))).strip()
+        m = re.match(r"(.+?)\s*\(([A-Z]{3})\)\s*→\s*(.+?)\s*\(([A-Z]{3})\)", cap)
+        bits = [x.strip() for x in re.sub(r"<[^>]+>", "|", html.unescape(data)).split("|") if x.strip()]
+        if not m or not bits:
+            continue
+        try:
+            date = dt.datetime.strptime(bits[0], "%B %d, %Y").date().isoformat()
+        except ValueError:
+            continue
+        dep = ""
+        tm = re.match(r"(\d{1,2}:\d{2}\s*[AP]M)", bits[1] if len(bits) > 1 else "")
+        if tm:
+            dep = dt.datetime.strptime(tm.group(1).replace(" ", ""), "%I:%M%p").strftime("%H:%M")
+        book = next((b for b in bits if b.lower().startswith("book for")), "")
+        normal = next((b for b in bits if re.fullmatch(r"[€$£][\d,.]+", b)), "")
+        off = next((b for b in bits if re.fullmatch(r"\(–?-?\d+%\)", b)), "")
+        price = book.replace("Book for", "").strip()
+        amount, cur = parse_money(price)
+        eid = re.search(r"/el/([0-9a-f]+)", link or "")
+        deals.append({
+            "source": "GlobeAir", "region": "europe",
+            "id": "ga-" + (eid.group(1) if eid else "{}-{}-{}".format(date, m.group(2), m.group(4))),
+            "url": link or GLOBEAIR_URL,
+            "date": date, "time": dep,
+            "from": m.group(1).strip(), "from_iata": m.group(2),
+            "to": m.group(3).strip(), "to_iata": m.group(4),
+            "price": price or "Price on request", "amount": amount, "currency": cur if amount else "EUR",
+            "aircraft": "", "category": ("normally {} {}".format(normal, off.replace("–", "-")).strip() if normal else ""),
+            "seats": "4", "type": "Empty leg",
+        })
+    return deals
+
+
+def globeair_deals():
+    req = urllib.request.Request(GLOBEAIR_URL, headers={"User-Agent": UA, "Accept-Language": "en"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        page = r.read().decode("utf-8", "replace")
+    deals = parse_globeair(page)
+    if not deals:
+        raise RuntimeError("no deals in page: " + describe_page(page))
     return deals
 
 
@@ -680,6 +739,7 @@ color:inherit;text-decoration:none;border-radius:10px;transition:background .15s
 color:var(--muted);border:1px solid rgba(255,255,255,.14)}
 .src-chartright{color:#9fd3ff;border-color:rgba(159,211,255,.35)}
 .src-asl{color:#ffb4b4;border-color:rgba(255,140,140,.4)}
+.src-globeair{color:#b8f0b0;border-color:rgba(150,230,140,.4)}
 .price[data-amt="0"]{font-weight:500;color:var(--muted);font-size:13px}
 .price{flex:none;min-width:96px;text-align:right;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .price.conv:before{content:"≈ ";color:var(--faint);font-weight:500}
@@ -713,8 +773,9 @@ footer a{color:var(--muted)}
 @@WARN@@
 @@SECTIONS@@
 <footer>@@SOURCES@@ deals from <a href="https://flyxo.com/flight-deals/">flyxo.com</a>,
-<a href="https://www.chartright.com/empty-legs/">chartright.com</a> and
-<a href="https://www.aslgroup.eu/en/empty-legs">aslgroup.eu</a> · checked automatically every @@HOURS@@ hours@@FOOTNOTE@@<br>
+<a href="https://www.chartright.com/empty-legs/">chartright.com</a>,
+<a href="https://www.aslgroup.eu/en/empty-legs">aslgroup.eu</a> and
+<a href="https://www.globeair.com/empty-leg-flights">globeair.com</a> · checked automatically every @@HOURS@@ hours@@FOOTNOTE@@<br>
 Converted prices (≈) use European Central Bank rates from @@RATESDATE@@.</footer>
 </div>
 </main>
@@ -824,7 +885,7 @@ Converted prices (≈) use European Central Bank rates from @@RATESDATE@@.</foot
   function busy(on) { btn.classList.toggle("busy", on); btn.querySelector("span").textContent = on ? "Checking…" : "Refresh"; }
   function reload(quiet) {
     // In the Mac app: re-check both sites right now (the app reloads this page when done).
-    if (native) { busy(true); statusEl.textContent = "Checking flyxo.com, chartright.com and aslgroup.eu…"; native.postMessage("refresh"); return; }
+    if (native) { busy(true); statusEl.textContent = "Checking flyxo.com, chartright.com, aslgroup.eu and globeair.com…"; native.postMessage("refresh"); return; }
     // On the website: pull in the newest published check (the site re-checks every few hours).
     if (!quiet) { busy(true); statusEl.textContent = "Looking for newer deals…"; }
     var before = content.dataset.checked;
@@ -902,11 +963,15 @@ def deal_key(d):
         return d["id"]
     if d.get("source") == "ASL":
         return "asl:{}:{}:{}:{}".format(d["date"], d.get("from_code", ""), d.get("to_code", ""), d.get("time", ""))
+    if d.get("source") == "GlobeAir":
+        return "ga:{}:{}:{}:{}".format(d["date"], d.get("from_iata", ""), d.get("to_iata", ""), d.get("time", ""))
     return "xo:{}:{}:{}".format(d["date"], norm(d["from"]), norm(d["to"]))
 
 
 def key_source(key):
-    return "Chartright" if key.startswith("cr-") else ("ASL" if key.startswith("asl:") else "XO")
+    if key.startswith("cr-"):
+        return "Chartright"
+    return "ASL" if key.startswith("asl:") else ("GlobeAir" if key.startswith("ga:") else "XO")
 
 
 def to_utc(text, naive_zone=None):
@@ -996,7 +1061,8 @@ def main():
     last_good = state.get("last_good", {})
     for name, fetch in (("XO", lambda: parse_deals(render_page(), today)),
                         ("Chartright", chartright_deals),
-                        ("ASL", asl_deals)):
+                        ("ASL", asl_deals),
+                        ("GlobeAir", globeair_deals)):
         got, err = [], ""
         for attempt in range(2):
             try:
